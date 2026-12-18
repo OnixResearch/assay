@@ -1,0 +1,14 @@
+The Nickel file /workspace/contracts.ncl exports a record with one field, `Service`, a contract for service definitions. The current contract is a placeholder and accepts invalid services.
+
+Replace it so that `definition | (import "contracts.ncl").Service` accepts exactly the services described here and rejects everything else:
+
+- `name`: a string of 1 to 63 characters, using only lowercase ASCII letters, digits and `-`, that neither starts nor ends with `-`.
+- `port`: an integer from 1 to 65535 inclusive.
+- `protocol`: the enum tag `'tcp` or `'udp`.
+- `replicas`: optional. An integer of at least 1. When it is absent, the exported value must contain `replicas = 1`.
+- `depends_on`: optional. An array of names that follow the `name` rule, with no repeated entry and without the service's own name.
+- No other fields are allowed.
+
+Examples are in /workspace/fixtures/good and /workspace/fixtures/bad. Checking uses further fixtures that are not shown. A check runs `nickel export --format json` on a file of the form `(import "<fixture>") | (import "/workspace/contracts.ncl").Service`; an accepted service exports successfully, and a rejected one makes the export fail.
+
+`nickel` is on PATH.

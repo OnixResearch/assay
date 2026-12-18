@@ -1,0 +1,234 @@
+# Reproducible benchmarks
+
+[Documentation index](index.md) · [Setup](getting-started.md)
+
+The `benchmark` command measures fixed seeds and case sizes without changes to compiler semantics.
+It preserves raw samples, tool identities, and measurement settings.
+Run all commands from the repository root and select a new output directory for each run.
+
+## Contents
+
+- [Check the measurement path](#check-the-measurement-path)
+- [Measure a release build](#measure-a-release-build)
+- [Select workloads](#select-workloads)
+- [Interpret cache states](#interpret-cache-states)
+- [Compare repeated Wasm workloads](#compare-repeated-wasm-workloads)
+- [Read reports](#read-reports)
+- [Compare a baseline](#compare-a-baseline)
+- [CI and measurement limits](#ci-and-measurement-limits)
+
+## Check the measurement path
+
+Build the CLI in the pinned shell, then execute a small campaign:
+
+```sh
+nix develop --command cargo build --locked
+nix develop --command ./target/debug/compiler-lab benchmark \
+  --sizes 3 --seeds 1 --warmup 1 --samples 2 --iterations 10 \
+  --min-free-mib 128 --out runs/benchmark-smoke
+```
+
+This debug run checks report production and measurement behavior.
+It is not a published performance baseline.
+
+## Measure a release build
+
+Use one executable profile for every comparison:
+
+```sh
+nix develop --command cargo build --release --locked
+nix develop --command ./target/release/compiler-lab benchmark \
+  --sizes 3,24,96 --seeds 1,17 --warmup 2 --samples 10 \
+  --iterations 100 --timeout-ms 120000 \
+  --max-storage-mib 8192 --min-free-mib 1024 \
+  --out runs/benchmark-baseline
+```
+
+The defaults select sizes `3,24,96`, seeds `1,17`, two warm-up samples, and ten measured samples.
+Compiler samples execute one case.
+`--iterations` controls operations per component sample. It defaults to `100`.
+It accepts `1` through `1000000`.
+`--samples` accepts `2` through `10000`.
+`--warmup` accepts `1` through `100`.
+
+## Select workloads
+
+<!-- ste-disable paragraph-length sentence-length -->
+| Workload | Measurement |
+| --- | --- |
+| Generation | Deterministic case generation and input construction |
+| Reference | Shared evaluator execution over every input pair |
+| Emission | Separate Rust, CLIF, C, Core Wasm, Swift, and Kotlin emission |
+| Rust | Cargo compilation and execution at O0 and O2 |
+| CLIF | Native compilation and execution at `none`, `speed`, and `speed_and_size` |
+| C | Compilation and execution at O0 and O2 |
+| C++ | C++20 compilation and execution at O0 and O2 |
+| Zig | Debug and ReleaseSafe native compilation and execution |
+| Go | Disabled optimization and default native compilation |
+| Java | Identical javac bytecode under interpreter-only and default JVM execution |
+| OCaml | Native classic rules and `-O3` |
+| Haskell | GHC O0 and O2 |
+| JavaScript | Node.js BigInt runtime execution, without a native compilation phase. Its compilation interval is zero. |
+| Wasm | Separate Wasmtime Cranelift and Winch compilation and execution |
+| Swift | Native compilation and execution at `-Onone` and `-O` |
+| Kotlin | JVM compilation with and without `-Xno-optimize`, then interpreter-only execution |
+<!-- ste-enable paragraph-length sentence-length -->
+
+
+Use `--group components` or `--group compilers` to select one workload family.
+Use the [documented lane names](cli-reference.md#campaign-options) to select compiler lanes.
+`--lane native` selects Rust, C, C++, and Zig.
+`--lane all` selects every language lane.
+The table above lists the thirteen measured lanes.
+
+
+Components use `Instant` wall time and `black_box` inputs and outputs.
+Reference throughput counts input pairs.
+Other workloads count cases.
+Every compiler sample checks its result against the reference evaluator.
+
+Optional Rust candidates use `--rust-backend cg-clif`, `cg-gcc`, `ra-jit`, or `rustd`.
+The GCC candidate also needs its backend, sysroot, and library options.
+See [backend setup](workflows.md#select-optional-rust-backends).
+Daemon candidates use optimization level zero.
+Unavailable requested tools cause failure, not an automatic rustc replacement.
+
+Each language uses the [same executable options](cli-reference.md#campaign-options) as ordinary campaigns.
+Use `--compiler-matrix` to measure each requested C-family driver separately.
+A lane without C or C++ rejects `--compiler-matrix`.
+A lane without Rust rejects `--rust-backend` and a changed `--toolchain`.
+A lane that does not run a selected language rejects that language's compiler option.
+Both Kotlin modes use `java -Xint`, so these measurements exclude JVM JIT compilation.
+Java compares interpreter-only and default JVM execution. It does not compare javac O0/O2 modes.
+Source identities, compiler commands, optimization settings, and raw process output remain in worker evidence.
+
+Bend, Rocq, and F* extraction use `run` and `replay`. The compiler benchmark does not measure extraction.
+
+
+
+## Compare repeated Wasm workloads
+
+`--wasm-invocations` measures repeated calls to one compiled module.
+One invocation means one call to `generated(i64, i64)`, not one complete case.
+Each sample traverses the input pairs in order and checks every result against the evaluator.
+The invocation count must contain complete input cycles.
+
+Use `--wasm-instance-policy retained-instance` to retain one instance for each sample.
+Use `repeated-instantiation` to create one instance for each call.
+Reports separate engine preparation, compilation, instantiation, execution, and evidence costs.
+Cold samples create a new engine.
+Warm samples retain one engine across warm-up and measured samples.
+Both policies compile a new module for each sample.
+
+```sh
+./target/release/compiler-lab benchmark \
+  --group compilers --lane wasm --sizes 3 --seeds 1 \
+  --warmup 1 --samples 3 --cache cold,warm \
+  --wasm-invocations 1160 --wasm-instance-policy retained-instance \
+  --min-free-mib 128 --out runs/cost-calibration
+./target/release/compiler-lab benchmark \
+  --group compilers --lane wasm --sizes 3 --seeds 1 \
+  --warmup 1 --samples 3 --cache cold,warm \
+  --wasm-invocations 2320 --wasm-instance-policy retained-instance \
+  --min-free-mib 128 --out runs/cost-observed
+python3 extensions/cost_advisor/consume.py compare \
+  --cranelift-report runs/cost-calibration/report.json \
+  --observed-report runs/cost-observed/report.json \
+  --seed 1 --size 3 --cache warm --invocations 2320 \
+  --out runs/cost-comparison.json
+```
+
+The external advisor compares Cranelift and Winch rows with identical case, binary, tool, configuration, and lifetime identities.
+It uses measured fixed costs and per-call costs, without assumed overhead subtraction.
+It checks the resulting linear model against a second measured invocation count.
+Raw sample ranges are not confidence intervals.
+The advisor gives no recommendation when evidence is absent, configurations differ, sample ranges overlap, or the second measurement contradicts the model.
+
+The executed 1160-call and 2320-call experiments cover both instance policies and cache scenarios.
+The measured ranges contradict the linear model in the inspected comparisons.
+Their result is `model_not_supported`, with no recommended compiler.
+The status is `model_supported` when each backend has observed rows and each second measurement overlaps its predicted interval.
+`crossover.status` then carries the measured range.
+This result does not establish a production crossover or a speed increase.
+
+## Interpret cache states
+
+| Scenario | State boundary |
+| --- | --- |
+| `cold` | New worker, tool setup, and private target directory for each sample |
+| `warm` | One worker and prepared state across warm-up and measured samples |
+| `not_applicable` | Component rows such as generation and emission, which take no worker cache |
+
+Both scenarios run by default.
+Use `--cache cold` or `--cache warm` to select one.
+These names do not describe physical disk caches.
+The command does not clear OS caches, shared Cargo state, or Nix stores.
+
+Warm Rust samples retain Cargo products and do not rewrite unchanged source.
+C-family and other compiled-language samples compile again. JavaScript samples only execute.
+Each compiler invocation invalidates its owned output before compilation.
+An absent or invalid artifact cannot become a successful execution sample.
+
+Wasm samples retain the engine but compile a new module.
+Each Kotlin execution starts a new interpreter-only JVM, including warm samples.
+Reports keep each backend and optimization level separate.
+
+## Read reports
+
+The output directory contains `report.json`, raw sample evidence, and command archives.
+Each `rows` entry holds its backend, seed, size, cache state, and five interval distributions.
+Reports include the commit identity, dirty state, executable hash, dependency lock hash, CPU, OS, toolchains, seeds, sizes, flags, and cache settings.
+On Linux ARM, CPU identification can use the kernel's implementer, architecture, variant, part, and revision fields instead of a model name.
+
+Samples separate setup, compilation, execution, evidence overhead, and total case time.
+Setup includes source preparation and runtime initialization.
+Wasm setup also includes instantiation.
+Rust subprocess times use the process timer's millisecond resolution.
+Other Rust preparation remains in evidence overhead.
+
+Cold samples also retain complete worker wall time.
+Warm worker wall time describes the complete batch, not each sample.
+Warm-up samples remain in the report but do not enter latency distributions or throughput.
+
+Component workloads report their latency in the `execution` interval.
+The other intervals stay zero for those rows.
+
+Distributions include minimum, p50, p90, p99, maximum, and mean latency per work unit.
+Failed or incomplete workloads receive no successful latency distribution.
+Inspect outcomes before you compare numeric results.
+
+## Compare a baseline
+
+After the baseline run, repeat the same settings with a new output directory:
+
+```sh
+nix develop --command ./target/release/compiler-lab benchmark \
+  --sizes 3,24,96 --seeds 1,17 --warmup 2 --samples 10 \
+  --iterations 100 --timeout-ms 120000 \
+  --max-storage-mib 8192 --min-free-mib 1024 \
+  --baseline runs/benchmark-baseline/report.json \
+  --out runs/benchmark-candidate
+```
+
+`--baseline` needs a `report.json` file, not its directory.
+The comparison reports percentage changes in median total latency for matching workloads.
+Each comparison row under `comparison.rows` keeps `key`, `baseline_p50_ns`, `current_p50_ns`, `percent_change`, and `outcome`.
+The top-level `rows` list keeps the workload outcomes, and its `outcome` names the result, such as `pass`, `fail`, or `timeout`. A row failure kind that every failing row shares stays at the top level.
+A top-level row carries no percentage change. A row with no cause keeps no `detail` field.
+A positive change means greater latency.
+Incompatible host, profile, or measurement settings, such as the cache mode, a compiler path, or the backend selection, prevent numeric comparison.
+Such a comparison stops with exit `1` and names the differing setting.
+The report detail and `comparison.reasons` both name it.
+The `outcome` field uses `compared`, `new_workload`, `missing_current_workload`, `different_workload`, `non_success`, or `incompatible_run`.
+New, missing, failed, and changed workloads remain explicit.
+
+## CI and measurement limits
+
+The [benchmark workflow](../.github/workflows/benchmarks.yml) runs weekly and accepts manual requests.
+It uses Linux and macOS hosts and retains raw reports for thirty days.
+It does not add timing gates to correctness checks.
+
+Host hardware, power state, background load, toolchain versions, and filesystem caches can change results.
+Do not compare debug and release builds or interpret one smoke run as a statistical result.
+Use the same workload and environment for baseline and candidate measurements.
+For correctness evidence, use [compiler validation](validation.md) rather than timing alone.

@@ -1,0 +1,66 @@
+{
+  "schema": "assay.replay-profile.v1",
+  "build": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked"
+  ],
+  "tests": [
+    {
+      "dir": "tests/",
+      "suffix": ".py",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "{file_name}"
+      ]
+    },
+    {
+      "dir": "tests/",
+      "suffix": ".rs",
+      "argv": [
+        "cargo",
+        "test",
+        "--offline",
+        "--locked",
+        "--test",
+        "{file_stem}"
+      ]
+    }
+  ],
+  "nix_packages": [
+    "cargo",
+    "rustc",
+    "gcc",
+    "python3",
+    "pkg-config",
+    "yosys",
+    "iverilog"
+  ],
+  "cargo_vendor": true,
+  "unit_argv": [
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--lib",
+    "{module}"
+  ],
+  "required_tools": [
+    "cargo",
+    "python3",
+    "yosys",
+    "iverilog",
+    "vvp"
+  ],
+  "nixpkgs": {
+    "url": "https://releases.nixos.org/nixpkgs/nixpkgs-26.11pre1120695.5d2b81a7a3be/nixexprs.tar.zst",
+    "sha256": "sha256-Qiji3lsueSxl/ngykvc6AEQJnqXRhOMDtUp66DPCxfw="
+  }
+}

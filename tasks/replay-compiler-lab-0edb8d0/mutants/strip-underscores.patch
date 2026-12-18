@@ -1,0 +1,20 @@
+--- a/src/validation/rtl_equivalence.rs
++++ b/src/validation/rtl_equivalence.rs
+@@ -574,16 +574,7 @@
+ 
+ /// A decimal bound starts with a digit and can contain underscore separators.
+ fn decimal_bound(text: &str) -> Option<u64> {
+-    let (&first, rest) = text.as_bytes().split_first()?;
+-    if !first.is_ascii_digit() {
+-        return None;
+-    }
+-    rest.iter()
+-        .try_fold(u64::from(first - b'0'), |value, &byte| match byte {
+-            b'_' => Some(value),
+-            b'0'..=b'9' => value.checked_mul(10)?.checked_add(u64::from(byte - b'0')),
+-            _ => None,
+-        })
++    text.replace('_', "").parse::<u64>().ok()
+ }
+ 
+ /// Consume literal bounds only when their width is representable.

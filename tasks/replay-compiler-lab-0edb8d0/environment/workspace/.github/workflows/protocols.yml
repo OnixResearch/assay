@@ -1,0 +1,119 @@
+name: Native protocol checks
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "devenv.*"
+      - "flake.*"
+      - "nix/**"
+      - ".github/workflows/protocols.yml"
+  push:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "devenv.*"
+      - "flake.*"
+      - "nix/**"
+      - ".github/workflows/protocols.yml"
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: protocols-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    # The sandbox build proves the fileset and the library tests, which a dev shell does not.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build the package with its library tests
+        run: nix build .#packages.default --no-link --print-out-paths
+
+  protocols:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Check default protocols and compiler traces
+        run: nix develop --command bash nix/protocols.sh
+      - name: Check native languages
+        run: |
+          nix develop --command ./target/debug/compiler-lab run \
+            --lane native --cases 2 --timeout-ms 120000 --out runs/protocols-native
+      - name: Check the CLI unit suite without the instrumented builds
+        # The two real-build tests need cargo-llvm-cov inputs that this job does not prepare.
+        run: nix develop --command cargo test --locked --bin compiler-lab -- --skip real_
+      - name: Check language integer boundaries
+        run: nix develop --command cargo test --locked --test source_languages -- --ignored
+      - name: Check the extension suites and the external evidence consumer
+        run: |
+          nix develop --command python3 -m unittest discover -s tests -p "test_*.py"
+          nix develop --command python3 examples/consume.py smoke \
+            --lab ./target/debug/compiler-lab --out runs/protocols-consumer
+      - name: Check larger actor bound
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          nix develop --command ./target/debug/compiler-lab validate cache-protocol \
+            --actors 3 --keys 2 --check-lifecycle \
+            --timeout-ms 120000 --max-storage-mib 1024 --min-free-mib 128 \
+            --out runs/protocols-actors
+      - name: Check larger key bound
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          nix develop --command ./target/debug/compiler-lab validate cache-protocol \
+            --actors 2 --keys 3 --check-lifecycle \
+            --timeout-ms 120000 --max-storage-mib 1024 --min-free-mib 128 \
+            --out runs/protocols-keys
+      - name: Prepare pinned Miri sysroot
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          mkdir -p runs/protocols-memory-setup
+          nix develop .#validation --command env MIRI_SYSROOT="$PWD/.tools/miri-sysroot" \
+            bash -euo pipefail -c '
+            cargo +nightly-2026-10-19 miri --version
+            cargo +nightly-2026-10-19 miri setup
+          ' 2>&1 | tee runs/protocols-memory-setup/setup.log
+      - name: Check real Miri memory lane and invalid control
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 20
+        run: |
+          nix develop .#validation --command ./target/debug/compiler-lab validate memory \
+            --detector miri --detector-toolchain nightly-2026-10-19 \
+            --miri-sysroot "$PWD/.tools/miri-sysroot" --check-lifecycle \
+            --timeout-ms 180000 --max-storage-mib 2048 --min-free-mib 256 \
+            --out runs/protocols-memory
+      - name: Retain protocol evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: protocols-${{ matrix.os }}-${{ github.run_attempt }}
+          path: runs/protocols*
+          if-no-files-found: warn
+          retention-days: 14

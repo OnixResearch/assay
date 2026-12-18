@@ -1,0 +1,1904 @@
+# Compiler validation
+
+[Documentation index](index.md)
+
+Topics: [Selection](#command-selection) · [Reports](#reports) · [Compiler checks](#compiler-checks) · [Protocols](#finite-protocols) · [Targets](#targets) · [Snapshots](#snapshots) · [Tools](#tools-and-shells)
+
+## Command selection
+
+Run examples from the repository root.
+Build the CLI first with `cargo build --locked` in the project shell.
+Each output directory must be new.
+Paths under `runs/` identify new outputs, not supplied evidence.
+
+| Command after `validate` | Evidence |
+| --- | --- |
+| `revisions` | Ordered source edits with clean and retained compiler state |
+| `cache-protocol` | Finite cache models, recorded revisions, and native schedules |
+| `mir` | MIR emission, validation, and optional execution comparisons |
+| `conformance` | Semantic fixtures or a pinned upstream suite |
+| `regression` | Exact saved failure predicates |
+| `corpus` | Pinned project check, build, and test outcomes |
+| `build-system` | Optional builders versus Cargo. See [build systems](build-systems.md). |
+| `debugger` | LLDB breakpoints, values, and frames |
+| `source-fuzz` | Compile-only source mutations |
+| `memory` | Miri or AddressSanitizer before native comparison |
+| `target` | Compile-only, native, Wasmtime, emulator, or SSH evidence |
+| [`relibc`](#relibc) | Host-libc and static relibc comparisons with concrete C checks. |
+| [`hardware`](#hardware) | Versioned hardware contracts and supplied evidence receipts |
+| [`rtl-equivalence`](#combinational-rtl-admission) | External combinational RTL with simulation and SAT equivalence |
+| [`rtl-protocol`](#sequential-protocol-checks) | Single-clock ready/valid and FIFO transition contracts at a finite bound |
+| [`rtl-synthesis`](#synthesized-netlist-measurements) | Generic Yosys synthesis, retained-netlist simulation, and SAT equivalence |
+| [`rtl-comparison`](#synthesis-comparison-under-one-key) | Admitted synthesis measurements ranked under one comparability key |
+| [`semantic-coverage`](#semantic-trace-and-input-witnesses) | Budgeted input-witness search and retained semantic traces |
+| `matrix` | Selected checks across rustc, cg-clif, and cg-gcc |
+| `snapshots` | Function-level MIR, LLBC, and VIR snapshots |
+| `tools` | Tool identities without translation |
+| `lifecycle` | Finite process models and observed traces |
+| `isolation` | Installed filesystem and network probes |
+| `repair-protocol` | Finite acceptance models and verifier event traces |
+| `kani`, `terrane` | See [formal verification](formal-verification.md). |
+| `assembly-proof`, `wasm-proof`, `riscv-proof`, `verus-artifact` | See [formal verification](formal-verification.md). |
+| `wasm-proof` on a refused case | `unsupported` at once with the named rule, and no kernel runs |
+| `binary-proof`, `statement-audit`, `llvm-translation` | See [formal verification](formal-verification.md). |
+| [`llvm-pair`](#caller-supplied-llvm-pairs) | Caller-supplied LLVM IR pair admission under one versioned relation |
+| `ecosystem`, `pipeline`, `provenance`, `oracle-matrix`, `repair` | See [proof workflows](proof-workflows.md). |
+| `pipeline` without Charon, Eurydice, or a C compiler | `unavailable` with one error per missing tool |
+
+## Reports
+
+Commands retain `request.json`, `report.json`, compiler identities, toolchain identities, storage records, and command archives.
+Read the report and each stage before you interpret a process exit.
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | The command's acceptance conditions pass |
+| `1` | A check failed, remained unverified, or lacked a tool |
+| `2` | Invalid arguments or a command error |
+
+A missing optional tool produces `unavailable`.
+A tool that exists but cannot start also produces `unavailable`, with the start failure in the report.
+The command does not substitute another tool.
+An `unverified` result does not establish a compiler defect.
+Inspect archived stdout, stderr, identities, timeout records, and storage records.
+Keep control failures separate from candidate defects.
+Preserve complete outputs for replay.
+
+Common defaults select Rust `1.99.0`, a 30,000 ms process timeout, 2,048 MiB maximum storage, and 1,024 MiB minimum free space.
+`--timeout-ms` accepts 1 through 3,600,000.
+Use `--max-storage-mib` and `--min-free-mib` for storage limits.
+These limits do not create an OS sandbox.
+
+## Compiler checks
+
+### Ordered revisions
+
+`revisions` compiles complete source snapshots.
+It compares non-incremental builds with clean and retained rustc incremental state.
+`--sequence` accepts schema 1 JSON with expected output and exit code.
+Revision reports use schema 2.
+Sequence inputs and cache traces use schema 1.
+
+```sh
+./target/debug/compiler-lab validate revisions \
+  --internal-toolchain nightly-2026-10-19 --out runs/validation-revisions
+```
+
+`--internal-toolchain` runs upstream query assertions with an exact dated nightly.
+`--daemon ra-jit` and `--daemon rustd` select private persistent servers.
+Both protocols need Rust `1.99.0`.
+`--daemon-tools` selects the daemon tool directory, with `.tools/bin` by default.
+Keep daemon paths short because Unix socket paths use fixed limits.
+Reports retain cache state, executable hashes, readiness, and cache protocol traces.
+A stopped case writes its name into `detail`, for example `Case executable-model is incomplete`.
+
+`--alternate-toolchain` repeats the sequence with another compiler and the same retained target.
+`--restart-daemons` restarts selected daemons halfway through their sequences and preserves private caches.
+`--backend` selects code generation.
+Persistent daemons need rustc because each daemon selects its own code generation.
+
+#### Observer and invalidation control
+
+Use `--observer-control fixed` or `--observer-control seeded` for the controlled query-engine experiment.
+Both modes start from equivalent private source, dependency, compiler, and cache identities.
+The sequence includes initial, no-op, nested-body, signature, dependency, insertion, removal, and revert revisions.
+Each revision must match its non-incremental native reference.
+
+```sh
+./target/debug/compiler-lab validate revisions --toolchain 1.99.0 \
+  --observer-control fixed --out runs/observer-fixed
+
+./target/debug/compiler-lab validate revisions --toolchain 1.99.0 \
+  --observer-control seeded --out runs/observer-seeded
+
+./target/debug/compiler-lab validate revisions --toolchain 1.99.0 \
+  --observer-replay runs/observer-seeded/observer/replay.json \
+  --out runs/observer-replay
+```
+
+The fixed control passes. The seeded control and its replay return exit code `1`.
+Their semantic results pass, but their work results reject excess query evaluations.
+
+The controlled engine uses stable lexical function identities.
+Its query counters do not measure native compiled functions or native query reuse.
+The seed adds body dependencies to unchanged name observations.
+It tests the harness, not an upstream Blaze compiler.
+
+The report separates semantic results, work verdicts, collection status, and descriptive timing distributions under `observer`.
+Each revision has one native timing sample per mode.
+One sample does not establish a timing difference. No timing threshold affects acceptance.
+Missing or partial counters, failed builds, and interrupted collection cannot pass the work check.
+
+The `observer/` directory retains replay inputs, raw counters, cache evidence, native results, and cleanup evidence.
+Collection errors remove private temporary state.
+Replay needs the same compiler, harness executable, engine source, fixture sources, and work expectations.
+
+Native observer controls and work counters remain unavailable for rustc, cg-clif, cg-gcc, RaJit, Rustd, and Blaze.
+RaJit and Rustd are not Blaze.
+A live upstream experiment needs documented observer controls, trustworthy counters, and a pinned adapter protocol.
+
+### MIR and backend matrix
+
+Enter `nix develop .#validation` before these pinned-nightly commands.
+
+```sh
+./target/debug/compiler-lab validate mir \
+  --toolchain nightly-2026-10-19 --compare-executables --out runs/validation-mir
+
+./target/debug/compiler-lab validate matrix \
+  --backend rustc --backend cg-clif --toolchain nightly-2026-10-19 \
+  --out runs/validation-matrix
+```
+
+`mir` emits MIR, runs `-Zvalidate-mir`, and repeats validation with `-Zmir-opt-level=4` for each fixture.
+An absent `--source` file is an invalid argument, and the lane exits `2`.
+The error names its path.
+A directory is not a file.
+`--dump-mir` retains pass output for one rustc filter.
+A failed matrix names the checks that did not pass in `detail`.
+Each name carries its outcome, such as `rustc/mir (fail)`.
+The matrix keeps the outcome that the child lane wrote.
+`--backend` affects executable comparisons only.
+MIR emission and validation always use the rustc frontend.
+`--compare-executables` executes optimized and unoptimized binaries.
+A failed report carries `detail` when the compiler lacks the flag probe.
+The detail names the refused flags, such as `-Zvalidate-mir`.
+
+`--debug-toolchain` repeats checks with a linked debug-assertion compiler.
+It also needs a build record through `--debug-provenance`.
+An input path cannot pass through a symbolic link. The error names the link and the remedy.
+An absent record reports `unavailable`. The detail names the path.
+
+`matrix` retains independent check reports and a shared summary in backend-specific directories.
+The default backend is rustc.
+`--check` selects `revisions`, `mir`, `conformance`, or `corpus`.
+The default selects all four.
+`--fixture` selects conformance fixtures.
+The default selects `aggregates`, `enums`, and `generics`.
+
+Duplicate backend or check selections cause rejection.
+cg-gcc needs `--gcc-backend`, `--gcc-sysroot`, and `--gcc-library`.
+An absent prerequisite reports `unavailable` inside the check report, with a setup hint.
+The summary row then counts as a failure.
+
+### Semantic conformance
+
+Fixtures cover aggregates, enums, generics, trait objects, closures, function pointers, moves, constants, cross-crate generics, and unwinding.
+The check compares stdout and exit status at optimization levels 0 and 2.
+Without `--fixture`, the command runs all ten fixtures at both levels.
+
+```sh
+./target/debug/compiler-lab validate conformance \
+  --fixture aggregates --fixture cross-crate-generics --out runs/validation-conformance
+```
+
+`--mode daemon` uses a persistent server.
+That mode holds no proven O2 or unwind contract. It reports `unsupported` for those rows.
+`--mode compiletest` uses the upstream bootstrap harness and upstream expectations.
+Prepare a clean Rust checkout with the exact commit and necessary submodules:
+
+```sh
+./target/debug/compiler-lab validate conformance \
+  --mode compiletest --rust-checkout .tools/rust-validation \
+  --rust-revision 6a58677913ae3e443146503de3933abef0b2eda3 \
+  --suite-filter tests/ui/consts/tuple-struct-constructors.rs \
+  --toolchain nightly-2026-10-19 --max-storage-mib 16384 \
+  --timeout-ms 1800000 --out runs/validation-compiletest
+```
+
+An absent Rust checkout or suite path is an invalid input, and the error names the path.
+A checkout identity command that fails reports `harness_error` and names its own error line.
+A revision mismatch names the checkout revision and the pin.
+A dirty checkout names its first porcelain line.
+`--python`, `--llvm-config`, and `--llvm-filecheck` belong to `--mode compiletest`. Other modes reject them.
+Bootstrap can download its pinned CI LLVM archive.
+On macOS, bootstrap sets `DYLD_LIBRARY_PATH` to stage0 compiler libraries.
+The C compiler must match stage0 LLVM.
+The validation shell places the host compiler first for this reason.
+
+### Regression and corpus
+
+`regression` accepts lab, reduction, or source-fuzz bundles.
+It repeats recorded compiler arguments and the exact failure predicate.
+Use a failure bundle from your own campaign:
+
+```sh
+./target/debug/compiler-lab validate regression \
+  --bundle runs/validation-source-fuzz/trials/000000 \
+  --out runs/validation-regression
+```
+
+An absent bundle is an invalid argument, and the error names its path.
+The trial must hold a selected failure.
+A bundle without a supported failure keeps `unverified` in its `original` record.
+A passing trial reports `The source trial has no selected failure` in its `original.error` field.
+The report also keeps `classification`, `original`, `standalone`, `latest_nightly`, `bisection`, and `diagnostic_groups`.
+
+`--control` identifies intentional faults or diagnostic-panic controls.
+Standalone `--source` needs `--failure-kind` and an exact `--diagnostic` marker.
+An absent source file is an invalid argument with exit `2`. The error names its path.
+The command writes `failure.json` only after reproduction of the selected predicate.
+A malformed `--predicate` file is an invalid argument, and the error names the file.
+An absent `--predicate` file is also invalid, and the error names the path.
+`--latest-nightly` checks the installed nightly without an update.
+`--bisect`, `--bisect-start`, and `--bisect-end` bound an external compiler search.
+External output does not confirm a compiler defect.
+
+```sh
+./target/debug/compiler-lab validate corpus --out runs/validation-corpus
+```
+
+`corpus` compares `cargo check`, `cargo build`, and `cargo test` for pinned projects.
+Its report holds `projects`, `setup_outcome`, and `test_scope` next to `error`.
+The built-in workspace has two crates and a controlled dependency edit.
+`--manifest` selects schema 1 project data with BLAKE3 tree identities.
+`--allow-git` allows HTTPS acquisition at exact commits.
+An absent, unreadable, or malformed manifest is an invalid input, and the error names its path.
+Without it, the command accepts snapshots only.
+
+The lab adds owner write permission to copied sources and preserves executable bits.
+Original inputs stay unchanged.
+Each stage reports separately.
+`check` tests types, `build` builds binaries and tests, and `test` executes tests.
+A reference failure can leave a candidate outcome unverified.
+Unavailable tools never count as passes.
+
+### Debugger
+
+```sh
+./target/debug/compiler-lab validate debugger \
+  --debugger /usr/bin/lldb --out runs/validation-debugger
+```
+
+LLDB needs the Python SB API and permission to debug child processes.
+The fixture needs two resolved breakpoints, expected source locations, three stack frames, and exact local values.
+Reports record breakpoint identifiers, hit counts, frames, local types, and values.
+Denied permission produces `unavailable` with LLDB output.
+A refused inspection names the executable that LLDB could not inspect.
+An absent or unusable debugger also produces `unavailable`, and the detail names the probe failure.
+
+### Source mutations
+
+```sh
+./target/debug/compiler-lab validate source-fuzz \
+  --out runs/validation-source-fuzz campaign --trials 100 --seed 1
+```
+
+The campaign compiles syntax-aware mutations.
+Programs never execute and imported source never enters the native JIT.
+`--manifest` selects a schema 1 corpus.
+Dependencies must be prebuilt rlibs.
+The harness does not run Cargo or build scripts.
+
+`--max-source-bytes` defaults to 262,144 and accepts `1` or more.
+`--trials` defaults to 100 and `--seed` defaults to 1.
+A campaign needs at least one trial, and a zero count is an invalid argument.
+Internal-feature seeds need `--include-internal`.
+Each failure has an explicit contract, such as an ICE marker or assertion.
+`--reduce-steps` bounds same-ICE reduction attempts and defaults to zero.
+
+A campaign writes each trial under `trials/<six-digit index>`.
+A passing trial holds no selected failure.
+
+A campaign also names an absent source corpus manifest in its error.
+A directory manifest is invalid, and the error says it is not a file at that path.
+`source-fuzz replay --bundle` compiles an exact trial artifact under its original contract.
+A trial without a saved failure contract refuses and names its record.
+An absent bundle is an invalid argument, and the error names its path.
+Replay rejects symbolic links and names the link and its remedy.
+Place common options, including `--out`, before `campaign` or `replay`.
+Replay rejects changed source, failure kinds, or markers.
+It needs the same compiler, arguments, environment, and dependency content.
+Compile limits do not create an OS sandbox.
+
+### Memory validity
+
+```sh
+nix develop .#validation --command \
+  env MIRI_SYSROOT="$PWD/.tools/miri-sysroot" \
+  cargo +nightly-2026-10-19 miri setup
+
+nix develop .#validation --command ./target/debug/compiler-lab validate memory \
+  --detector miri --detector-toolchain nightly-2026-10-19 \
+  --miri-sysroot "$PWD/.tools/miri-sysroot" --check-lifecycle \
+  --timeout-ms 180000 --max-storage-mib 2048 --min-free-mib 256 \
+  --out runs/validation-memory
+```
+
+`--check-lifecycle` applies the finite lifecycle model to each captured command.
+`memory` checks validity before native compiler comparison.
+Miri defaults to `nightly-2026-10-19`.
+`--detector address` selects AddressSanitizer.
+`--miri-sysroot` uses a prepared sysroot without changes.
+A failed sysroot setup names the first error line and points at the recorded process output.
+An unpinned detector toolchain refuses with a dated example.
+`--case-manifest` imports sources with explicit validity contracts.
+
+Reports separate detector rejection, control failure, reference invalidity, and candidate defect.
+The invalid control must fail.
+Scheduled Linux and Darwin jobs need four valid fixtures and rejection of the invalid-heap control.
+CI retains setup logs and evidence for fourteen days.
+Miri checks selected executions under its memory model, not validity for all inputs.
+
+### relibc
+
+Use `validate relibc` for concrete C-library comparisons on native Linux.
+[relibc](https://github.com/redox-os/relibc) implements C and POSIX interfaces in Rust.
+This optional validation command does not add a compiler lane or change `--lane all`.
+Native targets are x86-64 Linux and AArch64 Linux.
+Other hosts report `unsupported` before tool or sysroot access.
+
+Build the pinned static sysroot on a matching Linux host:
+
+```sh
+nix build .#relibc --out-link .tools/relibc/sysroot
+nix develop --command cargo build --locked
+nix develop --command ./target/debug/compiler-lab validate relibc \
+  --sysroot .tools/relibc/sysroot --cases 4 --seed 1 --size 24 \
+  --timeout-ms 120000 --max-storage-mib 1024 --min-free-mib 1024 \
+  --out runs/relibc
+```
+
+The package uses the source, allocator, and Rust identities in [`pins.json`](../src/validation/relibc/pins.json).
+It selects upstream Rust-libm mode.
+Cargo source acquisition has a fixed hash for relibc and Rust library dependencies.
+The library build uses offline Cargo sources and preserves the upstream lockfile.
+The default development shell does not install or build relibc.
+Setup needs free disk space for Rust, source acquisition, and native build products.
+
+`--sysroot` selects the explicit library installation.
+`--c-compiler` defaults to `cc` and selects the compiler for both library paths.
+The Rust toolchain option does not replace the pinned relibc build toolchain.
+Case count, size, and seed defaults and bounds match `run`.
+
+At O0 and O2, host-libc and relibc programs must match explicit integer results.
+Each generated case uses the same boundary and seeded inputs as the C lane.
+The libc probe checks allocation, memory moves, strings, integer conversion, sorting, formatted output, and file operations.
+The named false-expectation control must exit `86` with its exact diagnostic.
+A compiler error, timeout, missing tool, or unrelated program failure cannot satisfy that control.
+
+Candidate builds use `-nostdinc`, `-nostdlib`, and `-static` with explicit headers, startup objects, and `libc.a`.
+Admission checks reject host headers, other C libraries, dynamic dependencies, and the wrong ELF architecture.
+Reports retain source, expected output, compiler commands, process results, header dependencies, link maps, and binary hashes.
+The sysroot manifest and all declared artifacts receive hash checks before and after execution.
+
+The identity record describes declared build inputs and exact artifacts, not independent build attestation.
+Static ELF, header, and link-map checks apply only to relibc candidates.
+These checks do not establish universal libc correctness, complete POSIX coverage, or Redox behavior.
+The generated C programs retain the [C implementation assumptions](architecture.md#c-compiler-assumptions).
+
+For an installed CLI check on a configured Linux worker, use `checks.aarch64-linux.relibc` or `checks.x86_64-linux.relibc`.
+The check includes lifecycle traces and the named rejection control.
+An exported check alone does not establish successful execution.
+
+## Finite protocols
+
+### hardware
+
+Use `validate hardware` to check one versioned hardware contract and one supplied evidence receipt.
+`inventory.json` names every fixture with its decision, and a test compares the table with the directory.
+The command does not run a simulator, solver, checker, or device.
+Every report states this trust boundary.
+A refused receipt joins its reasons as separate sentences, and an absent claim reads so.
+
+```sh
+./target/debug/compiler-lab validate hardware \
+  --manifest src/validation/hardware/fixtures/combinational.manifest.json \
+  --receipt src/validation/hardware/fixtures/combinational.receipt.json \
+  --out runs/hardware
+```
+
+The manifest declares one profile, one contract, one reference trust boundary, and one source closure.
+The initial profiles are `combinational-bitvector-v1` and `i32-tensor-device-v1`.
+The first profile limits widths to 8, 16, 32, or 64 bits.
+A width outside that set reports `unsupported` before evidence admission.
+
+The receipt binds the caller-supplied bytes of the artifacts, contract, parameters, profile, provider, required assertions, and source closure.
+The required assertion collection enters the binding in canonical order by identity.
+Each entry keeps only its identity, location, and statement.
+A repeated, absent, or blank assertion field refuses the binding.
+The binding excludes candidate provenance.
+A changed contract, parameter, artifact, provider, assertion, or source closure invalidates evidence reuse.
+The consumer `examples/hardware.py` recomputes the same digest from the standard library only.
+
+The frozen binding is version 3.
+A receipt names the binding version in its subject.
+A receipt that names an earlier or absent version always fails admission.
+An earlier receipt stays inspectable, but a profile relabel never admits it.
+
+The contract acceptance also declares the expected inventory.
+The inventory names one strategy, the expected partition set of each claim, and the property identity of each assertion.
+The caller declares that inventory before candidate execution.
+Admission needs each expected partition exactly once.
+A missing, repeated, unexpected, or substituted partition fails admission.
+A failed, timeout, unchecked, or unknown partition fails its claim.
+An optional partition can accompany the expected set but never replace it.
+A provider completion marker cannot replace an expected result.
+A manifest without an inventory stays inspectable, but it never admits evidence.
+A declared alternative strategy admits only the evidence that binds its own inventory.
+
+Inspection and admission are different results.
+A manifest alone reports `unverified` with state `inspection_only`.
+A receipt adds one admission decision.
+A historical success marker always fails admission.
+The `--require-fresh` option also rejects a marker that is not fresh.
+
+Admission requires one passing partition for every required claim.
+A timeout, failure, or missing partition cannot satisfy a required claim.
+A receipt claim outside the contract stays unused, and admission names it.
+A bounded claim must reach the policy minimum depth.
+A required coverage policy rejects every omitted assertion at its stated location.
+Each coverage entry also states the frozen statement that it covers.
+A changed statement fails coverage even when the identity and imported property match.
+
+Device evidence must name its firmware, runtime, initial-data identity, decoder, and device observation.
+A supplied device identity is never remote attestation.
+The command rejects a receipt that claims an attested device identity.
+
+Exact integers above 2^53 keep their decimal value in a receipt and in every report.
+
+### Sequential protocol checks
+
+The `rtl-protocol` command checks one versioned transition contract against retained RTL and a formal harness.
+The initial profiles are `ready-valid-v1` and `fifo-v1`.
+Each profile admits one positive-edge clock, a synchronous reset, and a fixed data width.
+
+```sh
+./target/debug/compiler-lab validate rtl-protocol \
+  --contract src/validation/rtl_protocol/fixtures/ready-valid.contract.json \
+  --rtl src/validation/rtl_protocol/fixtures/ready-valid.rtl.v \
+  --harness src/validation/rtl_protocol/fixtures/ready-valid.formal.v \
+  --out runs/rtl-protocol
+```
+
+The contract owns the environment assumptions, the reset epoch, the safety properties, and the required covers.
+A contract that declares no safety property or no cover is an invalid input.
+It declares harness parameters, and each result binds them.
+It also names each harness monitor that starts at zero.
+The candidate registers keep an arbitrary initial value, and the reset asserts at cycle one.
+
+A pinned Yosys SAT engine checks each safety property and each cover at the requested bound.
+The requested bound cannot exceed the declared bound.
+A failed admission joins its reasons as separate sentences.
+A shallow pass reports its checked bound, and it never implies the declared bound.
+A bounded success stays bounded, and an unbounded or induction requirement reports `unsupported`.
+A progress property stays `unproved` and states its fairness assumption.
+A failed property or an unreached cover fails admission.
+
+The Yosys engine here also carries the native SAT and temporal-induction modes.
+A probe of `-tempinduct` on the present `ready-valid` monitor fails its base case.
+The finite-width `pushed` and `popped` counters do not hold from an arbitrary initial state.
+An unbounded route first needs a sound ghost abstraction, which is [#131](https://github.com/brittonr/compiler-lab/issues/131).
+
+A counterexample retains its WaveJSON trace and digest.
+Yosys writes a bare backslash in a signal name, so the lane doubles it and the trace reads as JSON.
+The report marks that normalization on the counterexample record.
+Replay reads the retained request and refuses changed RTL, harness, contract, or solver bytes.
+
+The retained `defect-matrix.json` links each negative control to its obligation and evidence kind.
+A later handoff defect stays hidden below its observable bound.
+The corrected companion holds the same obligations at the small and large initialization configurations.
+
+### Combinational RTL admission
+
+The `rtl-equivalence` command admits external combinational RTL against the frozen `signed-scale` scalar contract.
+The contract reads 64-bit `x` and `y` inputs, and it writes a 64-bit `out`.
+It states signed two's complement semantics, a shift mask of 63 bits, and no precondition over all 2^128 input valuations.
+A shared `NAME=VALUE` parameter reaches Icarus as a `defparam` and Yosys as `chparam -set`, so the proof and the simulation use one configuration.
+A replay reuses the parameters that the recorded request holds.
+A repeated parameter name refuses before any tool runs.
+The reference is a Rust bit-vector right shift in the command.
+
+`--module NAME` selects the top in both source simulation and synthesized-netlist simulation.
+The default is `signed_scale`.
+A neighbouring `signed_scale` module cannot replace the selected top.
+Replay uses the selected module with the retained parameter configuration.
+Pass the same `--module` value when replay names a nondefault top.
+
+The parameter delimiter `#` can directly follow the module name, as in `module signed_scale#(...)`.
+Both RTL lanes accept this compact header in declaration and port checks.
+A longer identifier still cannot replace the selected module name.
+
+Both module readers accept ASCII whitespace between the module keyword and name, and after the name.
+Tabs, line breaks, and CRLF headers retain their exact source bytes.
+The keyword and module name still need complete identifier boundaries.
+A form feed or bare carriage return can pass these source checks, but Yosys can reject its syntax.
+
+The module-boundary reader skips line and block comments.
+`module` and `endmodule` match complete source tokens, not substrings inside identifiers, strings, or escaped identifiers.
+Quoted escapes stay inside their string token.
+Comments can separate the module keyword, name, and port or parameter list.
+These checks do not preprocess source or replace either compiler's syntax checks.
+
+The declaration and body readers compare logical module names.
+A backslash escape prefix does not change a simple module name.
+Thus, `signed_scale` and `\signed_scale` select the same top.
+The request keeps its supplied spelling, and retained source bytes do not change.
+Replay applies the same name check.
+
+Both simulation lanes connect the fixed `x`, `y`, and `out` ports by name.
+The selected top can declare these ports in any order.
+The interface check still enforces each port's name, direction, and 64-bit width.
+The same rule applies to retained replay and synthesized netlists.
+
+The port reader uses source tokens for directions, names, and literal decimal range bounds.
+Comments and strings cannot supply declarations or change an inherited width.
+Local function and task ports do not count as module ports.
+Initializer references do not declare ports.
+
+The width of a packed port is the product of all its literal packed dimensions.
+A total width of 64 bits can proceed to simulation and equivalence checks.
+An unpacked dimension after a port name is outside the scalar contract.
+Both RTL commands report unpacked arrays as `unsupported` at the interface stage, including retained replay.
+
+Range bounds and packed width products keep their overflow checks.
+An explicit range with invalid bounds cannot inherit an earlier port width.
+Both RTL commands report these cases as `unsupported` at the interface stage, including retained replay.
+The refusal names an unsupported declaration, not an absent port name.
+General range expressions and user-defined type widths remain outside these source checks.
+
+Each replay output retains the domain request and exact copies of the reference and candidate sources.
+The output can serve as the next replay input without the original run directory.
+Synthesis replay outputs also support `rtl-comparison`.
+Source names, digests, parameter values, and the source binding stay unchanged.
+
+Each candidate closure passes four stages.
+The identity stage refuses a candidate closure whose digests match the reference closure.
+It also refuses a candidate closure that repeats an earlier candidate.
+Such a candidate proves nothing, so the report names it `unsupported`.
+The interface stage reads every port declaration and needs one 64-bit `x`, one 64-bit `y`, and one 64-bit `out`.
+Both the ANSI header and separate `input`/`output` lines count.
+Only the top module body answers, so a neighbouring module cannot speak for it.
+A commented `endmodule` does not end the body, so a note in the file cannot hide a port.
+A port range counts its bits in either order, so `[0:63]` and `[63:0]` both read as 64 bits.
+A port that follows a comma inherits the range of the name before it.
+A narrower or wider port reports `unsupported` with its width, so a port mistake never reads as a behavioural counterexample.
+The first behavioural stage compares 64 boundary input pairs with the Rust reference through Icarus and `vvp`.
+A candidate that Icarus cannot build reports at its own `build` stage, so a syntax error never reads as a mismatch.
+The second stage proves reference and candidate equivalence for every input valuation with Yosys.
+Yosys uses `equiv_make`, `equiv_simple`, and `equiv_status -assert` on flattened modules.
+A simulation difference fails without the second stage.
+An unproven equivalence cell is a solver counterexample and fails the candidate.
+Any other Yosys failure is `harness_error`, and it never reads as a counterexample.
+A wrong module name therefore reports the elaboration text instead of a refutation.
+A shared parameter needs one nonempty name and one nonempty value in `NAME=VALUE` form.
+The report keeps simulation and equivalence observations separate.
+
+Repeat `--candidate` for independent implementations.
+Use `--reference-include` and `--candidate-include` for source files that the top module reads.
+The request binds the roles, names, and file digests of every source file, the module, the contract, and shared parameters.
+Supply `--expect-binding-sha256` to refuse a changed closure, a substituted reference, or a changed parameter set.
+Supply `--replay <RETAINED>` to rerun the retained source copies and their binding.
+
+The RTL replay lanes resolve retained requests and source files under the canonical bundle root.
+Only normal relative path components are valid.
+A symbolic link may name another file inside the bundle, but not an external file.
+These path checks do not provide an OS sandbox or prevent concurrent file changes.
+
+Both RTL replay lanes accept retained request schema `1` only.
+Other versions cause exit `2` before source checks or tool execution.
+A matching request digest does not make an unsupported schema valid.
+
+Both RTL replay lanes need at least one retained reference source entry.
+An empty `reference` inventory causes exit `2` before tool execution, even when its digest matches.
+Files that remain in the bundle do not replace missing inventory entries.
+
+Each `reference` source entry uses role `reference`.
+Each `candidate` entry uses `candidateN`, where `N` contains one or more ASCII decimal digits.
+The source role names a directory, not an implementation ID.
+A role must agree with its inventory.
+An invalid role causes exit `2` before tools, even when the file digest and request binding match.
+
+Use `--yosys`, `--iverilog`, and `--vvp` to name each engine.
+A missing engine produces `unavailable`.
+
+A pass is a solver-backed combinational claim with an explicit trust boundary.
+It is not a Lean or HOL kernel proof.
+It does not establish natural-language intent, the Rust reference implementation, or native-code correctness.
+The initial fragment supports this one scalar contract only.
+
+### Synthesized netlist measurements
+
+The `rtl-synthesis` command maps an admitted combinational candidate to generic cells.
+
+```sh
+./target/debug/compiler-lab validate rtl-synthesis \
+  --reference src/validation/rtl_synthesis/fixtures/reference.v \
+  --candidate src/validation/rtl_synthesis/fixtures/candidate-direct.v \
+  --candidate src/validation/rtl_synthesis/fixtures/candidate-mask.v \
+  --out runs/rtl-synthesis --min-free-mib 128
+```
+
+The pinned target is `yosys-generic-synth-v1`.
+Each candidate closure passes five stages.
+The identity stage refuses a candidate closure whose digests match the reference closure.
+It also refuses a candidate closure that repeats an earlier candidate.
+The interface stage reads every port declaration and needs one 64-bit `x`, one 64-bit `y`, and one 64-bit `out`.
+Both the ANSI header and separate `input`/`output` lines count.
+Only the top module body answers, so a neighbouring module cannot speak for it.
+A commented `endmodule` does not end the body, so a note in the file cannot hide a port.
+A port range counts its bits in either order, so `[0:63]` and `[63:0]` both read as 64 bits.
+A port that follows a comma inherits the range of the name before it.
+A narrower port reports `unsupported` with its width before any synthesis.
+Yosys runs `hierarchy -check`, `synth -top <module> -flatten`, `check -assert`, and `tee -o <stats> stat -json`, then writes `netlist-<i>.v`.
+Icarus builds the retained netlist with the Yosys simulation models, and `vvp` runs the same 64 boundary vectors.
+Yosys then proves the admitted RTL and the mapped netlist equivalent with `read_verilog -icells`, `equiv_make`, `equiv_simple`, and `equiv_status -assert`.
+A black box, an unknown cell, a logic loop, or an unproven miter fails the candidate.
+A missing top module reports `harness_error`, because the caller named it.
+A missing submodule reports `fail`, because the candidate closure is incomplete.
+
+The synthesis proof applies the retained shared parameters to the reference top before elaboration.
+The mapped netlist already holds those values, so the proof does not apply the overrides to it again.
+Fresh runs and retained replay use the recorded parameter array.
+A shared parameter that the reference does not declare causes `harness_error`.
+An elaboration error is a harness error, not a failed equivalence claim.
+Unproven equivalence cells still report `fail`.
+
+`stat` counts are measurements at the `generic-synthesis` stage.
+A `generic-cells` count and a `generic-wires` count bind the candidate, the netlist digest, the script, the tool closure, and the declared cell model.
+The profile declares no constraint, seed, or clock.
+`mapped-site-use`, `routed-timing`, and `power-estimate` stay `unsupported` because no FPGA part, characterized cell library, or power flow is pinned.
+A compilation or simulation wall time is not a hardware delay.
+Changed netlist logic, port mapping, cell model, source bytes, module, or parameter set changes the binding.
+Replay reruns the whole flow from the retained closure.
+Replay records whether each fresh netlist digest matches the retained digest.
+A mismatch is a report field, not a stale report.
+
+Optional `synthesis.json` metadata contributes digest comparisons only when its file resolves inside the bundle.
+Otherwise, replay runs fresh checks without old digest comparisons.
+
+A pass is a generic-netlist claim with an explicit trust boundary.
+It is not a silicon or FPGA-bitstream proof.
+It is not a timing, area, or power claim.
+
+### Synthesis comparison under one key
+
+```sh
+./target/debug/compiler-lab validate rtl-comparison \
+  --baseline runs/synthesis-baseline --candidate runs/synthesis-candidate \
+  --out runs/rtl-comparison --min-free-mib 128
+```
+
+The profile is `rtl-comparison-v1`.
+It consumes retained `rtl-synthesis` bundles and runs no synthesis of its own.
+Each bundle needs a passing outcome, a retained request binding, retained sources, retained netlists, a frozen contract record, and both generic counts at one stage.
+A changed netlist, request, or contract record fails the bundle before ranking.
+The separate `request.json` must equal the request inside the report, so the two records cannot drift apart.
+
+Each retained synthesis report must declare `trust_boundary` with non-whitespace text.
+A blank declaration causes exit `2` before comparison, for either bundle role.
+This check preserves declaration bytes and does not authenticate the provider.
+
+The comparison checks `report.json`, `request.json`, `contract.json`, source files, and netlists under the same bundle path rules.
+An external link or an invalid inventory path refuses the bundle before ranking.
+
+Comparison checks report and request schemas against the synthesis format.
+An unsupported request schema refuses admission even when its digest and separate request record agree.
+Each retained request needs at least one reference source entry.
+An empty `reference` inventory causes exit `2` before ranking, even when both request records and their digest agree.
+Comparison also checks each source role against its inventory before ranking.
+
+Each implementation can contain several source files.
+The consumer reads the distinct `candidate_index` values from the retained request in numeric order.
+All files with the same index belong to one comparison record.
+This rule applies to baseline and candidate bundles.
+`--candidate-include` adds source files, not implementations.
+
+Each netlist, observation, and measurement `candidate` must match a `candidate_index` in the retained candidate source inventory.
+An unmatched record causes exit `2` before ranking.
+All measurement outcomes follow this rule, including `unsupported`.
+A file that remains in the bundle does not replace a missing source entry.
+
+Each `netlists` entry identifies one implementation through its `candidate` field.
+The comparison rejects two entries with the same `candidate` value before ranking.
+This error causes exit `2`, even when both netlist digests match their files.
+The inventory order does not change implementation identity.
+
+A top-level `pass` does not replace an implementation's stage evidence.
+Each implementation needs exactly one `pass` observation for each of `synthesis`, `netlist-simulation`, and `netlist-equivalence`.
+A missing or duplicate observation for those stages excludes the record.
+Any non-pass observation for the implementation also excludes it.
+Observations from other implementations do not satisfy those checks.
+Missing or empty `observations` arrays supply no stage evidence.
+
+These checks do not independently verify a tool result.
+The consumer does not rerun simulation or equivalence checks.
+
+Each generic measurement value must match the corresponding count in its candidate's retained netlist record.
+A disagreement keeps the record inspectable but excludes it from percentage results and the Pareto frontier.
+Consistency between report fields does not independently verify a count.
+
+Each generic measurement needs nonempty `source` text.
+An empty or whitespace-only source excludes the implementation from both ranked metrics and the Pareto frontier.
+Its record and source omission remain inspectable.
+A baseline with no admitted record causes exit `2` before a comparison report.
+A comparison with no admitted candidate stays `unverified`.
+The source declaration does not independently verify the count or identify an authenticated provider.
+
+The comparability key freezes the schema, profile, target, contract identity, reference semantics, input domain, port layout, cell model, constraints, and implementation seed.
+Module, parameter set, and stage also enter the key.
+It also freezes reference source names and digests, `yosys_blake3`, and `simcells_blake3`.
+These artifact digests identify the Yosys executable and its internal-cell simulation models.
+The `reference_semantics` field holds the frozen contract's `reference` text.
+The synthesis producer stores BLAKE3 artifact digests in fields named `sha256`.
+
+The frozen contract needs nonblank strings for `id`, `reference`, `domain`, `ports`, `cell_model`, `constraints`, and `implementation_seed`.
+Missing, null, non-string, empty, or whitespace-only values cause exit `2` before comparison reports.
+The rule applies to either bundle role, even when both incomplete records match.
+The check preserves nonblank declaration text.
+Comparison key digests change because the key now includes `reference_semantics`, `domain`, and `ports`.
+Recompute `--expect-key-sha256` values from the new report key.
+
+The frozen `id` and `module` must match the retained request's `contract` and `module` strings.
+Its `parameters` field must equal the request's ordered string array.
+An empty array matches only a request with no parameters.
+A missing or conflicting declaration causes exit `2` before comparison reports, even when the report and frozen contract agree.
+
+A candidate bundle that is the baseline bundle refuses, because such a ranking proves nothing.
+A refused baseline names the reasons that its record earned.
+A key that differs from the baseline key makes the whole candidate bundle `incomparable`.
+The report names that reason and states no percentage.
+The comparison detail names the key mismatch when all candidate bundles are incomparable.
+
+Both artifact digests come from the retained synthesis report's `tools` object.
+Each digest uses 64 lowercase hexadecimal characters.
+A missing or invalid digest causes exit `2` before comparison reports.
+Installation paths do not affect these identities.
+The extended key replaces earlier key digests.
+The consumer does not authenticate these declarations or run the synthesis tools.
+
+Each canonical bundle path can appear only once in a comparison.
+A candidate path that resolves to another selected bundle causes exit `2` before any ranking report.
+This includes relative aliases and symbolic links.
+Distinct bundles remain eligible when their measurements or netlist digests match.
+
+`generic-cells` and `generic-wires` belong to the `synthesis-estimate` family.
+Both metrics declare `lower-is-better` and the `generic-synthesis` stage.
+The admission check tests each metric's stage separately.
+An empty or different stage excludes the record from ranking.
+The improvement value is exact: `(baseline - candidate) * 1000000 / baseline`, truncated toward zero.
+The pinned flow declares no uncertainty, so the report states that limit instead of an interval.
+`mapped-site-use`, `routed-timing`, and `power-estimate` stay `unsupported` and never enter a frontier.
+Physical observations, device latency, and cross-device ranking stay outside this profile.
+
+Each `ranked` row names its zero-based `record` position in `records`.
+This reference identifies the bundle, role, candidate, and retained netlist digest.
+The row's `candidate` remains the number within its bundle, not a unique record identity.
+
+The Pareto frontier keeps every point that no other admitted point dominates on both metrics.
+Both `frontier` and `dominated` use zero-based positions in `records`.
+Refused records retain their positions but do not enter either set.
+Dominated records stay inspectable in `records` and `search_accounting`.
+A baseline with no admitted record refuses the whole comparison.
+
+A pass is a comparison of synthesis estimates with an explicit trust boundary.
+It is not a mapped-area, timing, power, or silicon claim.
+
+### Semantic trace and input witnesses
+
+```sh
+./target/debug/compiler-lab validate semantic-coverage \
+  --case /tmp/gcase/case.json --out runs/semantic --max-evaluations 512
+```
+
+The profile is `semantic-trace-v1`.
+It records the program locations that the reference evaluator actually reached for one concrete input pair.
+It stays separate from compiler-region coverage, because a matched region says that syntax occurs.
+Only an executed trace says that a path ran.
+
+The trace observes branch arms, switch arms and the default arm, loop iterations, buffer loads, buffer stores, and buffer overwrites.
+A target inventory lists every location that the case structure can execute.
+The search enumerates boundary pairs first.
+It then mutates loop residues, branch pivots, and switch labels.
+No solver runs, so the search strategy stays explicit and deterministic.
+One budget counts evaluations, not seconds.
+A budget stop leaves targets `unresolved` and reports the exact count.
+The suite minimization pass keeps each witness that contributes a new target.
+Every retained witness states its input pair, its reference result, and the locations that it established.
+
+A count of one location or one evaluation reads in the singular.
+`unreachable` stays empty.
+`unreachable_evidence` states that no supported checker supplied unreachability evidence.
+A location without a witness is unresolved, and it is not an unreachability claim.
+The comparison binds the case digest, the evaluator identity, the candidate order, the targets, the witnesses, and the coverage.
+A changed program, a changed evaluator, an invented coverage event, or a redirected witness fails replay.
+The replay also compares the retained witness record with a fresh search.
+A retained seed that differs from the case seed refuses.
+The replay also binds the evaluation count, the search strategies, the unreachability evidence, and the termination.
+Replay also accepts a guided corpus bundle, which retains `case.json` and `semantic.json` without a request record.
+
+`run --semantic-budget <count>` stores one summary per evaluated case.
+`guided --budget <count> --retention semantic` retains cases that add exercised targets.
+The `both` retention value accepts either criterion.
+`guided` writes the profile, the strategy, the budget, the seed, and the retention policy into `config.json`.
+It writes `semantic.json` into each retained bundle.
+Region coverage and semantic coverage stay separately labelled in `guided.json`.
+
+A pass is a witness and coverage claim with an explicit trust boundary.
+It is not an unreachability proof.
+It is not a Lean or HOL kernel proof.
+
+### Checked process traces
+
+```sh
+./target/debug/compiler-lab validate revisions \
+  --check-lifecycle --out runs/checked-revisions --min-free-mib 128
+```
+
+`--check-lifecycle` checks captured `Session` events, including identity probes and compiler executions.
+It does not exhaustively explore each subprocess.
+Calls without this option use the static allocation-free `NoTrace` path.
+Archives gain `lifecycle-trace.json` and `lifecycle-check.json`.
+BLAKE3 hashes bind trace, command, process result, and compiled checker identity.
+
+`lifecycle/checker.json` retains source snapshots and executable identity.
+Runtime traces use schema 1 with at most 256 events.
+An absent revision sequence names its path in the report.
+Invalid terminal traces cause harness errors.
+Spawn and OS errors retain their classification and an explicit incomplete trace.
+A valid trace cannot convert failure, timeout, or storage stop into success.
+These records establish observed finite-trace conformance only.
+
+### Lifecycle
+
+```sh
+./target/debug/compiler-lab validate lifecycle --out runs/lifecycle --min-free-mib 64
+
+./target/debug/compiler-lab validate lifecycle \
+  --trace runs/lifecycle/cases/normal-exit/trace.json \
+  --out runs/lifecycle-import --min-free-mib 64
+```
+
+The lane uses pinned Stateright and native Rust, without Java or another external model checker.
+It checks stdout capture and redirection, with and without storage budgets.
+Native scenarios record actual EOF, status collection, stop, cleanup, and return events.
+
+| Property | Rule |
+| --- | --- |
+| `TypeOK` | State fields stay within finite domains |
+| `AtMostOneSignal` | At most one process-group termination request |
+| `ReapedBeforeResult` | Child exit status precedes result selection |
+| `StoragePrecedence` | Storage failure overrides success, failure, or timeout |
+| `ResultMeaningful` | Result agrees with stop cause and exit status |
+| `EventuallyReturns` | Every finite path returns under stated progress and OS assumptions |
+
+The [model](../src/validation/lifecycle/model.rs) increases a strict finite rank on every transition.
+Weak fairness excludes an infinite pause before an enabled event.
+This is not general temporal-logic or TLA+ support.
+Schema 3 separates model checks, observed executions, imported traces, deliberate controls, and model replay.
+Reports bind configurations, results, traces, counterexamples, snapshots, native identity, and the compiled lockfile Stateright version with BLAKE3.
+
+Imported schema 1 traces allow 64 KiB and 256 events.
+Every imported trace passes admission before any model case runs, so an oversized or malformed trace refuses at once.
+Unknown fields, unsupported schemas, incomplete traces, and trailing events cause rejection.
+Controls test repeated termination, absent status collection, incorrect result precedence, and incomplete OS-error traces.
+`model_replay` checks saved actions and states against the original model and configuration.
+It does not execute the native program.
+Imported traces establish conformance, not observed provenance.
+
+The model abstracts time, output bytes, and process identifiers.
+Detached descendants and guaranteed signal delivery stay outside scope.
+Rust, Stateright, hash fingerprints, the host, and observations stay trusted.
+Hash collisions remain a checker assumption.
+The lane does not prove OS, Rust, signal-delivery, or compiler correctness.
+Verus and Lean acceptance stay unchanged.
+
+### Cache publication
+
+This example needs both named Rust toolchains and both [daemon installations](workflows.md#compiler-daemons).
+
+```sh
+./target/debug/compiler-lab validate revisions \
+  --toolchain 1.99.0 --alternate-toolchain 1.99.1 \
+  --daemon rustd --daemon ra-jit --restart-daemons --out runs/cp --min-free-mib 64
+
+./target/debug/compiler-lab validate cache-protocol \
+  --trace runs/cp/cache-protocol/targets/reused-incremental/probe/trace.json \
+  --out runs/cache-protocol --min-free-mib 64
+```
+
+Stateright checks publication and reuse eligibility.
+An absent `--trace` file is an invalid argument, and the error names its path.
+A trace that is not a file is invalid too, and the error says it is not a file at that path.
+The same rule holds for the lifecycle and repair trace imports.
+A malformed revision sequence reports an error that names the file.
+A trace that is not a file is invalid too, and the error says it is not a file at that path.
+The cache protocol report holds `cases`, `checker`, `assumptions`, and `concurrent_bounds`.
+Compilers and daemons retain cache operations.
+Each decision model has two request slots.
+Executable and library protocols receive separate checks.
+A deliberate stale-reuse failure must reproduce through model replay.
+
+| Property | Rule |
+| --- | --- |
+| `SuccessfulResultMatchesInputs` | Success has the requested input key |
+| `SuccessRequiresBuildOrValidReuse` | Success needs verified build or valid reuse |
+| `SuccessRequiresArtifactIdentity` | Captured output matches artifact identity |
+| `SuccessRequiresCurrentEpoch` | Result belongs to the current request and epoch |
+| `SuccessRequiresRuntimeComparison` | Executable output and exit status match expectations |
+| `FailedBuildCannotPublish` | Failed or unverified builds cannot publish |
+| `EventuallyReports` | Every finite acyclic path reaches a final report |
+
+Keys bind declared sources, transitive dependency sources, manifests, compiler records, and configuration.
+Direct rustc keys also bind dependency artifacts.
+Configuration includes ambient environment values, but reports retain digests instead of secret values.
+These records do not describe every rustc file access.
+
+Fresh builds delete previous outputs.
+Failed builds cannot promote old snapshots.
+Invalid successful publications fail the revision campaign.
+Traces record compiler invocations, not internal cache hits.
+Cache file counts do not prove reuse.
+
+Daemon epochs bind socket device, inode, and change timestamps in `daemon-epochs/`.
+A restart during a request prevents success.
+Later requests can use valid persistent artifacts under a new epoch.
+Inputs allow 4 MiB, 4,096 events, and 255 requests.
+Unknown fields, stale identities, incomplete requests, and events after final results cause rejection.
+Reports retain commands, immutable outputs, compiled model sources, and replayable counterexamples.
+
+#### Concurrent build cache
+
+```sh
+./target/debug/compiler-lab validate cache-protocol \
+  --actors 3 --keys 2 --check-lifecycle --timeout-ms 120000 \
+  --out runs/cache-actors --min-free-mib 128
+```
+
+A separate model covers the real [BuildCache](../src/coverage_cache.rs).
+`--actors` and `--keys` accept two or three and default to two.
+It covers per-key and global locks, temporary installations, sealing, atomic publication, protected copies, eviction, interruption, and recovery.
+Readers cannot use partial entries.
+Binary and mapping identities must agree.
+
+Eviction cannot interrupt protected copies.
+Interruption cannot publish unsealed entries.
+Each actor executes one bounded operation with at most one publication interruption.
+Progress assumes fair enabled transitions and eventual OS lock release.
+It does not cover arbitrary repeated crashes or OS failures.
+
+Schema 2 retains bounds, model results, replay, native schedules, snapshots, and hashes.
+The invalid model publishes before sealing.
+Its saved counterexample must fail the same named property during replay.
+This control does not establish a real cache defect.
+
+| Native case | Observation |
+| --- | --- |
+| `publication-visibility` | Reader blocks until sealing and publication |
+| `protected-copy-eviction` | Eviction blocks until both copies complete. The run copy stays unchanged. |
+| `interrupted-publication-recovery` | SIGKILL leaves an unsealed installation. Recovery removes it before later publication. |
+
+Native cases use real operations with synthetic executable and mapping inputs.
+Socket barriers control order without timing-dependent sleeps.
+Synchronized nonblocking lock attempts record real kernel refusals.
+Normal calls retain blocking acquisition without probe allocation.
+Failed copies remove only files that they create.
+Existing artifacts and sealed entries stay unchanged.
+
+Cases use two active logical actors even with larger model bounds.
+Setup and recovery can start more processes.
+Reports separate `model_replay` from `native_reproduction` and retain checked schedules, events, results, and file snapshots.
+Publication and recovery cases link the invalid control and record prevention of its bad observation.
+Errors, timeouts, storage stops, and incomplete schedules cannot pass.
+
+Native evidence covers selected safe prefixes, not all native schedules or liveness.
+The model assumes advisory locks, atomic same-filesystem rename, enough storage, and no external cache writer.
+It does not prove power-loss durability, compiler outputs, upstream cache internals, or OS correctness.
+Imported traces, compiler markers, Rust, Stateright fingerprints, the host, and file capture stay trusted.
+Proof acceptance stays unchanged.
+
+### Installed isolation controls
+
+```sh
+nix run . -- validate isolation --out runs/isolation --min-free-mib 64
+```
+
+macOS prevents nested sandbox creation during Nix builds.
+Installed controls test kernel restrictions outside that sandbox.
+The package runs its library tests only, because a binary test needs tools that the build sandbox lacks.
+Checker and generator policies stay unchanged.
+
+Controls check frozen-file and trusted-tool write rejection, case output, generator results, and private temporary files.
+Network controls use the same child and local TCP listener before, during, and after restriction.
+Denial needs probe JSON and an OS permission error.
+Launch failure does not count as denial.
+Reports retain bytes, permissions, OS errors, commands, snapshots, and executable hashes.
+The report holds `cases`, `executables`, and `source_snapshots`.
+
+### Repair acceptance protocol
+
+```sh
+./target/debug/compiler-lab validate repair-protocol \
+  --out runs/repair-protocol --min-free-mib 64
+```
+
+This finite Stateright lane checks acceptance models and concrete event traces.
+It produces no new proofs.
+
+| Property | Acceptance rule |
+| --- | --- |
+| `AcceptedRequiresFrozenClaims` | Original source, contract, and harness bindings |
+| `AcceptedRequiresExecutablePolicy` | Executable preservation or selected frozen-harness policy |
+| `AcceptedRequiresCandidateIdentity` | Candidate, source, and checker identities agree throughout verification |
+| `AcceptedRequiresBothVerifiers` | Pinned Verus and Lean pass |
+| `AcceptedRequiresAssumptionAudit` | Native Lean assumption audit passes |
+| `EventuallyDecides` | Every finite acyclic path accepts or rejects |
+
+Each checked repair row links an `acceptance_trace`.
+Repair checks the trace before it returns the row.
+The trace records frozen claims, executable policy, source binding, verdicts, audit, final identities, and decision.
+Later matching identities cannot clear earlier mismatches.
+Unknown or unsupported results, timeouts, storage limits, and checker errors cannot produce acceptance.
+
+`--trace path/to/acceptance-trace.json` imports schema 1 traces with at most 64 KiB and 128 events.
+Unknown fields, duplicate stages, absent acceptance stages, and events after a decision cause rejection.
+Controls include unsafe early acceptance and deliberate trace changes.
+Reports retain counterexamples, commands, snapshots, and hashes.
+
+Imported events stay caller-supplied observations.
+Conformance does not prove a candidate, verifier, or compiler correct.
+Contract checks, hashes, verdicts, assumption audits, Rust, Stateright fingerprints, and the host stay trusted.
+The final checker identity audit stays active.
+See [proof workflows](proof-workflows.md) for repair execution.
+
+### Veil 2.0 cross-check
+
+The three finite protocol models above also exist as Veil 2.0 transition systems.
+Veil is a Lean 4 framework with an explicit-state model checker, a temporal model
+checker, and an invariant synthesizer.
+It is a second checker built on separate foundations, not a replacement.
+The lane is opt-in, and the report keeps Stateright as the trusted checker.
+
+```sh
+python3 nix/setup-veil.py --evidence runs/veil-protocol-cross-check
+```
+
+The setup command pins `verse-lab/veil` at
+`57447722e7f25f06c75cff8735d10d41697afc14`, and it pins Lean 4.35.0.
+It fails closed when the checkout revision, `lean-toolchain`, or Lake manifest
+drift from the pins.
+The models live in [`validation/veil`](../validation/veil).
+Each Veil action is named after one Stateright `Action` variant, and the
+guards, the ranks, and the bounds follow the Stateright model.
+The verdict and phase sorts are Veil enums, and the actor and key sorts are
+`Fin` instances that carry the Stateright bounds.
+Two theory functions supply the identities that Stateright derives from
+indexes, `populatedIdentity` and `actorIndex`.
+
+| Stateright property | Model | Veil clause |
+| --- | --- | --- |
+| `AcceptedRequiresFrozenClaims` | Repair acceptance | `safety [AcceptedRequiresFrozenClaims]` |
+| `AcceptedRequiresExecutablePolicy` | Repair acceptance | `safety [AcceptedRequiresExecutablePolicy]` |
+| `AcceptedRequiresCandidateIdentity` | Repair acceptance | `safety [AcceptedRequiresCandidateIdentity]` |
+| `AcceptedRequiresBothVerifiers` | Repair acceptance | `safety [AcceptedRequiresBothVerifiers]` |
+| `AcceptedRequiresAssumptionAudit` | Repair acceptance | `safety [AcceptedRequiresAssumptionAudit]` |
+| `EventuallyDecides` | Repair acceptance | `temporal [EventuallyDecides]` |
+| `SuccessfulResultMatchesInputs` | Cache decision | `safety [SuccessfulResultMatchesInputs]` |
+| `SuccessRequiresBuildOrValidReuse` | Cache decision | `safety [SuccessRequiresBuildOrValidReuse]` |
+| `SuccessRequiresArtifactIdentity` | Cache decision | `safety [SuccessRequiresArtifactIdentity]` |
+| `SuccessRequiresCurrentEpoch` | Cache decision | `safety [SuccessRequiresCurrentEpoch]` |
+| `SuccessRequiresRuntimeComparison` | Cache decision | `safety [SuccessRequiresRuntimeComparison]` |
+| `FailedBuildCannotPublish` | Cache decision | `safety [FailedBuildCannotPublish]` |
+| `EventuallyReports` | Cache decision | `temporal [EventuallyReports]` |
+| `no partial entry reaches a reader` | Concurrent BuildCache | `safety [NoPartialEntryReachesReader]` |
+| `copied binary and mapping identities agree` | Concurrent BuildCache | `safety [CopiedIdentitiesAgree]` |
+| `eviction cannot interrupt a protected copy` | Concurrent BuildCache | `safety [ProtectedCopyNotInterrupted]` |
+| `interruption cannot publish an unsealed entry` | Concurrent BuildCache | `safety [UnsealedEntryNotPublished]` |
+| `bounded operations complete after at most one interruption per actor` | Concurrent BuildCache | `temporal [BoundedRoundsComplete]` |
+
+Every temporal property needs a fairness assumption, because the temporal
+checker also explores runs that take no enabled action.
+The repair model assumes weak fairness of `reject`, and the other two models
+assume weak fairness of `nextRequest` and `releaseLocks`.
+Each non-complete state enables one of those actions, so the assumption matches
+the Stateright `eventually` property.
+
+Distinct-state counts on this host, with the default bounds:
+
+| Model | Stateright | Veil | Verdict agreement |
+| --- | ---: | ---: | --- |
+| Repair acceptance | 1280 | 1280 | pass, both |
+| Repair acceptance, unsafe control | 1675 | 1675 | all five safety clauses fail |
+| Cache decision, executable | 583 | 583 | pass, both |
+| Cache decision, library | 548 | 548 | pass, both |
+| Cache decision, stale control | 635 | 635 | `SuccessfulResultMatchesInputs` fails |
+| Concurrent BuildCache, two actors and two keys | 7628 | 7628 | pass, both |
+| Concurrent BuildCache, two actors and three keys | 35549 | 35549 | pass, both |
+| Concurrent BuildCache, three actors and two keys | 270354 | 270354 | pass, both |
+| Concurrent BuildCache, unsealed control | 10296 | 10296 | `UnsealedEntryNotPublished` fails |
+
+The unsafe repair acceptance control is the mutation in both checkers.
+Stateright reports `AcceptedRequiresFrozenClaims` after two steps, and Veil
+reports all five clauses after the same `init`, `accept` steps.
+The other controls change one configuration value each, and both checkers
+reject the result.
+
+Wall time and peak memory on this host:
+
+| Checker | Work | Wall time | Peak memory |
+| --- | --- | ---: | ---: |
+| Stateright | `validate repair-protocol`, 36 cases | 1.8 s | 14 MiB |
+| Stateright | `validate cache-protocol`, 10 cases | 1.8 s | 14 MiB |
+| Veil | repair acceptance model check and temporal check | 24 s | 1.4 GiB |
+| Veil | cache decision model checks and temporal check | 23 s | 1.4 GiB |
+| Veil | concurrent model checks and temporal check | 31 s | 1.5 GiB |
+
+The Veil numbers include Lean elaboration of the model, and the Stateright
+numbers do not include a Rust build.
+The 2 to 20 times speed claim in the Veil 2.0 announcement is about Veil
+against TLC, and this lane does not check it.
+
+The proof commands run in `RepairAcceptanceProof.lean`.
+`#check_invariants` proves the five safety clauses inductive under the safe
+acceptance configuration, with 55 SMT goals trusted.
+`#updr` stops with a pipeline limitation: IC3 cannot translate the enum sorts.
+That result is unsupported, not a counterexample.
+
+Limitations:
+
+- Veil's background native compile of a temporal check panics after it prints
+  the verdict, so the lane records a nonzero exit code for that check.
+  The verdict line stays in the report.
+- The models are hand translations. Agreement is evidence for the selected
+  bounds, not a proof about Veil or Stateright.
+- The lane does not replace Stateright and does not change any trust,
+  verdict, or replay semantics above.
+
+### Caller-supplied LLVM pairs
+
+`validate llvm-pair` reads one versioned pair request and binds both LLVM modules.
+The profile is `llvm-pair-v1`.
+It admits loop-free, memory-free integer functions only, and it refuses the rest before any check.
+
+```sh
+./target/debug/compiler-lab validate llvm-pair \
+  --request src/validation/llvm_pair/fixtures/pair.json \
+  --out runs/llvm-pair
+```
+
+The request names both module paths, both entries, both target triples, both data layouts, the argument types, the result type, the calling convention, the attributes, the input domain, the poison policy, the relation, its direction, and the permitted externals.
+A path resolves against the request directory.
+The input domain is machine-readable and starts with the single value `all-u64-pairs`.
+Any other domain reports `unsupported`, so descriptive metadata never narrows a checked claim.
+
+Native replay rejects body references to non-intrinsic external symbols before driver creation.
+`permitted_externals` does not define an ABI or shared process state for host functions.
+References to the retained entry still use the caller's permission list.
+Permitted LLVM intrinsics still use the existing admission rules.
+Both modules and both poison policies use this rule, including retained replay.
+Unused declarations, names, labels, comments, and metadata strings do not supply external references.
+
+A written request retains `request.json` and both module copies under `source/` and `target/`.
+`--replay <RETAINED>` reads those copies and their binding. A changed module or request refuses before any check.
+A replayed report names its retained bundle in `replay_of`.
+The refusal names the part that changed: the request, the modules, or both.
+An older binding without part digests reports that the binding differs from its recorded digest.
+
+The definition check compares decoded LLVM entry names with the request.
+`@scale_add`, `@"scale_add"`, and `@"scale_\61dd"` name the same entry.
+A different decoded name reports `unsupported` before replay.
+Malformed escapes or decoded non-UTF-8 entry names also report `unsupported` before replay.
+
+The request calling convention is `ccc`.
+An attribute outside `nounwind`, `noundef`, `signext`, and `zeroext` reports `unsupported`.
+Other module conventions and unknown definition prefix tokens report `unsupported` before native replay.
+
+A module definition may omit its convention or name `ccc` or numeric `cc 0`.
+The lane checks the complete prefix, so linkage and visibility cannot hide a different convention.
+Internal or unknown linkage forms also remain unsupported.
+
+The signature reader starts at the top-level `define` token.
+Tabs, line breaks, and comments can separate the definition header tokens.
+Comments do not supply entry names, parameter delimiters, or calling conventions.
+The reader checks the original module text.
+
+The actual argument types and result type must match the request.
+A different argument count, a variadic entry, or a different result type reports `unsupported` before native replay.
+The signature reader checks the supported scalar shape, not the complete LLVM interface or ABI.
+
+The integer parameter attributes are `noundef`, `signext`, and `zeroext`.
+Other parameter attributes report `unsupported` before driver creation.
+The parameter reader uses lexical tokens, so local names and quoted names do not supply attributes.
+
+The entry function admits `nounwind` directly or through referenced attribute groups.
+Other entry keyword or string attributes report `unsupported` before driver creation.
+The rule applies to both modules, both poison policies, and fresh or retained replay.
+
+Attribute groups can appear before or after the entry definition.
+The reader resolves referenced groups before replay.
+Missing, duplicate, or malformed groups report `unsupported` before driver creation.
+An unused, well-formed attribute group does not restrict entry admission.
+Names, labels, comments, and metadata do not supply function attributes.
+Other header clauses do not supply function attributes.
+The reader checks attributes after a function alignment.
+
+LLVM defines a normal return from a [`noreturn`](https://releases.llvm.org/21.1.0/docs/LangRef.html#function-attributes) function as undefined behavior.
+A numeric result from that return does not establish a refinement refutation.
+
+A referenced declaration uses the same function attribute profile.
+The rule applies before or after the entry definition, including quoted and escaped callee names.
+Declaration attributes can cross line breaks.
+A new module item ends the declaration attribute list.
+A COMDAT name starts a new module item, including a quoted name.
+An unused, well-formed declaration does not restrict entry admission.
+
+Quoted parameter names can contain commas and parentheses.
+Those characters do not change the argument count.
+The parameter reader stops at the closing parenthesis of the formal parameter list.
+Calls in an inline body do not change the signature.
+
+The native profile does not admit explicit `poison` or `undef` values.
+Under `exclude` or `preserve-symbolic`, either value reports `unsupported` before driver creation.
+This also applies to a literal used by `freeze`.
+The retained module bytes keep the symbolic value, without numeric comparison samples.
+Names, labels, quoted data, and comments do not supply symbolic values.
+
+`nuw`, `nsw`, `exact`, `disjoint`, `nneg`, `samesign`, `nnan`, `ninf`, and `fast` report `unsupported` before native replay.
+This applies under either poison policy and to either module, including retained replay.
+The lane does not check the conditions that make these results poison.
+Names, labels, quoted names, and comments do not supply these flags.
+
+- [`or disjoint`](https://llvm.org/docs/LangRef.html#or-instruction) produces poison when the operands share a set bit.
+- [`zext nneg`](https://lists.llvm.org/pipermail/llvm-commits/Week-of-Mon-20231016/1225446.html) produces poison for a negative input.
+- [`icmp samesign`](https://lists.llvm.org/pipermail/llvm-commits/Week-of-Mon-20241014/1477988.html) produces poison when operand signs differ.
+
+The [`nnan` flag](https://llvm.org/docs/LangRef.html#fast-math-flags) produces poison for NaN operands or results.
+The `ninf` flag does the same for infinite operands or results.
+`fast` includes both flags.
+The lane does not establish finite input or result ranges, even for constant or guarded instructions.
+
+The native profile rejects the `contract`, `nsz`, `arcp`, `reassoc`, and `afn` flags and `llvm.fmuladd.*` before driver creation.
+Both modules, both poison policies, and fresh or retained replay use this rule.
+`permitted_externals` cannot override the intrinsic refusal.
+The rule also applies to exact constants and discarded results.
+
+LLVM lets [`llvm.fmuladd`](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-fmuladd-intrinsic) use fused or separate rounding.
+The [`contract` flag](https://releases.llvm.org/21.1.0/docs/LangRef.html#fast-math-flags) lets the compiler combine multiplication and addition.
+The [`nsz` flag](https://releases.llvm.org/21.1.0/docs/LangRef.html#fast-math-flags) lets LLVM ignore the sign of a zero operand or result.
+This flag does not make negative zero poison.
+The lane does not model these choices.
+One native result does not establish a relation refutation.
+
+The [`arcp` flag](https://releases.llvm.org/21.1.0/docs/LangRef.html#fast-math-flags) lets LLVM replace division with reciprocal multiplication.
+The [`reassoc` flag](https://releases.llvm.org/21.1.0/docs/LangRef.html#fast-math-flags) lets LLVM change floating-point evaluation order.
+The lane does not model intermediate rounding for these rewrites.
+
+The [`afn` flag](https://releases.llvm.org/21.1.0/docs/LangRef.html#fast-math-flags) lets LLVM substitute approximate calculations for math functions, including square roots.
+The lane does not model these approximate results.
+Unflagged math calls use the admission rules below.
+
+Names, labels, comments, metadata strings, and unused declarations do not supply a flag or intrinsic call.
+Declaration and body admission ignore block comment text.
+The rule preserves original module bytes and `all-u64-pairs`.
+Unflagged arithmetic instructions use the admission rules below.
+Unflagged `llvm.minnum` and `llvm.maxnum` keep their ordered zero results.
+Admitted arithmetic instructions preserve evaluation order and exact numeric results.
+
+Native replay admits `fadd`, `fsub`, and `fmul` only with two finite constant scalar operands.
+The same rule applies to `fdiv` and `frem`, with a nonzero divisor.
+Operands must use `float` or `double`.
+NaN, infinite, variable, and vector operands report `unsupported` before driver creation.
+Both signs of a zero divisor report `unsupported`.
+
+`fneg`, `llvm.fabs`, and `llvm.copysign` preserve their bit-pattern rules and remain eligible for native replay.
+
+Native replay admits `llvm.minnum.*`, `llvm.maxnum.*`, `llvm.minimum.*`, `llvm.maximum.*`, `llvm.minimumnum.*`, and `llvm.maximumnum.*` only with two constant non-NaN scalar operands.
+The same check applies to base names without an overload suffix.
+Operands must use `float` or `double`.
+Decimal and hexadecimal constants, signed zeros, and infinities retain their exact numeric replay behavior.
+NaN operands, variable operands, and vector overloads report `unsupported` before driver creation.
+
+Native replay admits `llvm.floor.*`, `llvm.ceil.*`, `llvm.trunc.*`, `llvm.round.*`, `llvm.roundeven.*`, `llvm.rint.*`, and `llvm.nearbyint.*` only with one constant non-NaN scalar operand.
+The operand must use `float` or `double`.
+NaN, variable, vector, and other floating-point formats report `unsupported` before driver creation.
+Signed zeros, infinities, and non-NaN constants retain their exact numeric results.
+The same check applies to base names and overloaded names.
+Both modules, both poison policies, and fresh or retained replay use this rule.
+
+LLVM assumes the default nearest-even rounding mode for [`llvm.rint`](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-rint-intrinsic) and [`llvm.nearbyint`](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-nearbyint-intrinsic).
+The lane does not add a custom floating-point environment model.
+
+Native replay admits `llvm.canonicalize.*` only with one constant non-NaN scalar operand of type `float` or `double`.
+The same check applies to the base name `llvm.canonicalize`.
+NaN, variable, vector, and other floating-point formats report `unsupported` before driver creation.
+Both modules, both poison policies, and fresh or retained replay use this rule.
+
+The [canonicalization rule](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-canonicalize-intrinsic) conserves NaN payloads, subject to its stated exceptions.
+Its NaN sign can differ under the [general NaN rule](https://releases.llvm.org/21.1.0/docs/LangRef.html#behavior-of-floating-point-nan-values).
+One native NaN sign difference does not refute those permitted choices.
+
+Native replay admits `llvm.fma.*` only with three finite constant scalar operands of type `float` or `double`.
+The same check applies to the base name `llvm.fma`.
+Finite calls preserve exact fused results, signed zeros, and overflow results.
+NaN, infinite, variable, and vector operands report `unsupported` before driver creation.
+The [LLVM FMA rule](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-fma-intrinsic) specifies one rounding step.
+An invalid operation with infinite operands can produce NaN, even without a NaN input.
+
+Native replay admits unflagged [`llvm.sqrt.*`](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-sqrt-intrinsic) only with one nonnegative constant scalar operand of type `float` or `double`.
+Positive infinity and both signed zeros remain eligible.
+NaN, negative, variable, and vector operands report `unsupported` before driver creation.
+The same rule applies to the base name `llvm.sqrt`.
+
+Native replay admits [`fptrunc`](https://releases.llvm.org/21.1.0/docs/LangRef.html#fptrunc-to-instruction) from `double` to `float` only with a constant non-NaN operand.
+The same rule admits [`fpext`](https://releases.llvm.org/21.1.0/docs/LangRef.html#fpext-to-instruction) from `float` to `double`.
+Signed zeros, infinities, and finite values keep their exact conversion results.
+Truncation can round or overflow to infinity.
+NaN, variable, vector, and other floating-point formats report `unsupported` before driver creation.
+
+LLVM can select [different NaN signs and payloads](https://releases.llvm.org/21.1.0/docs/LangRef.html#behavior-of-floating-point-nan-values) for one floating-point result.
+One native bit-pattern difference does not refute a refinement with those choices.
+Both modules, both poison policies, and fresh or retained replay use these operand checks.
+`permitted_externals` cannot override them.
+The operand checks do not infer floating-point ranges for variable inputs.
+
+Body-level `!range` metadata and `range(...)` call attributes report `unsupported` before driver creation.
+This applies to call results and arguments under both poison policies and in either module.
+Fresh and retained replay use the same rule.
+`permitted_externals` cannot override this refusal.
+The lane does not check or infer the constraints, even when sample values fit.
+
+A referenced declaration with a return or parameter `range(...)` attribute also reports `unsupported` before driver creation.
+This applies before or after the entry definition, including quoted and escaped callee names.
+An unused declaration does not restrict replay.
+
+LLVM defines poison for [out-of-range metadata values](https://llvm.org/docs/LangRef.html#range-metadata) and [range attribute violations](https://llvm.org/docs/LangRef.html#parameter-attributes).
+Local names, labels, comments, and metadata strings do not supply a range constraint.
+Unattached module metadata does not supply a body-level constraint.
+The input domain remains `all-u64-pairs`.
+
+The native profile rejects `nofpclass(...)` attributes before driver creation.
+This applies to call results, call arguments, and referenced declarations in either module.
+Both poison policies and retained replay use this rule.
+The guard does not infer floating-point classes, even for constant values.
+
+Names, labels, comments, metadata strings, and unused declarations do not supply a `nofpclass` constraint.
+LLVM defines [poison for values in a prohibited floating-point class](https://llvm.org/docs/LangRef.html#parameter-attributes).
+
+Native replay admits `shl`, `lshr`, and `ashr` only with a supported scalar integer type and a constant amount.
+The amount must be a nonnegative decimal integer below the operand width.
+Zero remains valid, including the `i1 false` amount.
+Variable amounts and vector shifts report `unsupported` before driver creation.
+This applies under both poison policies and to either module, including retained replay.
+The lane does not infer bounds from other instructions.
+
+LLVM returns [poison for an oversized shift](https://llvm.org/docs/LangRef.html#shl-instruction).
+The rule does not change `all-u64-pairs`.
+
+Native replay applies the same bound to scalar `llvm.sshl.sat` and `llvm.ushl.sat` calls, with or without an overload suffix.
+The count must use the same supported integer type as the value.
+The reader skips the first argument and checks the typed count, including supported parameter attributes.
+Variable counts, constant expressions, and vector forms report `unsupported` before driver creation.
+A later safe call does not hide an earlier unsafe call.
+Both modules, both poison policies, and fresh or retained replay use this rule.
+
+LLVM defines [signed](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-sshl-sat-intrinsics) and [unsigned](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-ushl-sat-intrinsics) saturating shift results as poison when the count reaches the bit width.
+Saturation prevents arithmetic overflow, not an invalid shift count.
+The rule preserves original module bytes and `all-u64-pairs`.
+
+Native replay admits `udiv`, `sdiv`, `urem`, and `srem` only with a supported scalar integer type and a constant divisor.
+The divisor must be a decimal integer that fits the operand width.
+Unsigned operations reject zero.
+Signed operations also reject the all-ones bit pattern, which represents `-1`.
+This prevents signed-minimum overflow without a new input precondition.
+Boolean `i1` constants follow the same bit-pattern rules.
+
+Variable divisors, constant expressions, and vector operations report `unsupported` before driver creation.
+Both modules and both poison policies follow the rule, including retained replay.
+The lane does not infer divisor bounds from other instructions.
+The rule preserves `all-u64-pairs` and original module bytes.
+LLVM defines [division by zero and signed-minimum overflow](https://llvm.org/docs/LangRef.html#sdiv-instruction) as undefined behavior.
+
+Native replay rejects `llvm.sdiv.fix.*`, `llvm.udiv.fix.*`, `llvm.smul.fix.*`, and `llvm.umul.fix.*`, including their `.sat` forms, before driver creation.
+This applies to scalar and vector calls in either module, under both poison policies and fresh or retained replay.
+`permitted_externals` cannot override this rule.
+The lane does not check fixed-point bounds or select a rounding direction.
+Even an exact constant call remains outside this fixed-point profile.
+
+Local names, labels, comments, metadata strings, and unused declarations do not supply a call.
+LLVM defines [undefined division by zero and unspecified rounding](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-sdiv-fix-intrinsics).
+Its [saturating division](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-sdiv-fix-sat-intrinsics) also has undefined behavior for a zero divisor.
+LLVM also defines [undefined multiplication overflow and unspecified rounding](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-smul-fix-intrinsics).
+Saturating multiplication still has [unspecified rounding](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-smul-fix-sat-intrinsics) for inexact results.
+
+`llvm.assume` in a function body reports `unsupported` before driver creation.
+The rule applies to either module, both poison policies, and fresh or retained replay.
+`permitted_externals` cannot override the refusal.
+Native replay does not enforce the assumption over `all-u64-pairs`.
+Unused declarations, names, labels, and comments do not supply an intrinsic call.
+LLVM defines [undefined behavior if the assumption is false](https://llvm.org/docs/LangRef.html#llvm-assume-intrinsic).
+
+`llvm.experimental.widenable.condition` reports `unsupported` before driver creation.
+The rule applies to either module, both poison policies, and fresh or retained replay.
+`permitted_externals` cannot override this refusal.
+Calls with discarded results also remain outside this profile.
+
+[LLVM lets a pass select either boolean](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-experimental-widenable-condition-intrinsic) when both choices keep the program correct and well-defined.
+LLVM selects `true` by default.
+Native replay does not check that condition or model the boolean choice.
+A native numeric difference does not establish a relation refutation for this intrinsic.
+
+Names, labels, comments, metadata strings, and unused declarations do not supply a call.
+The rule preserves original module bytes, binding digests, and `all-u64-pairs`.
+
+`llvm.allow.runtime.check` and `llvm.allow.ubsan.check` report `unsupported` before driver creation.
+The rule covers both modules, both poison policies, and fresh or retained replay.
+A name in `permitted_externals` cannot override this refusal.
+This includes discarded call results and constant-false selections.
+
+LLVM defines [runtime check](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-allow-runtime-check-intrinsic) and [UBSan check](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-allow-ubsan-check-intrinsic) policies through compiler options.
+Both boolean results must keep the program correct and well-defined.
+Native replay does not model those policies or check correctness under both results.
+A numeric difference from one policy does not establish an independent relation refutation.
+
+Unused declarations, local names, labels, comments, and metadata strings do not supply a call.
+The rule preserves original module bytes, binding digests, and `all-u64-pairs`.
+
+`llvm.readcyclecounter` and `llvm.readsteadycounter` report `unsupported` before driver creation.
+This applies to both modules, both poison policies, and fresh or retained replay.
+`permitted_externals` cannot admit these intrinsics.
+Calls with discarded or unused results also remain outside this profile.
+Unused declarations, names, labels, and comments do not supply a counter call.
+
+LLVM defines [cycle counters](https://llvm.org/docs/LangRef.html#llvm-readcyclecounter-intrinsic) and [steady counters](https://llvm.org/docs/LangRef.html#llvm-readsteadycounter-intrinsic) with target-dependent behavior.
+Native replay has no shared counter-state model for its separate processes.
+An unsupported target can return zero, but this native profile still refuses the intrinsic.
+
+`llvm.read_register.*`, `llvm.read_volatile_register.*`, and `llvm.write_register.*` report `unsupported` before driver creation.
+Native replay has no shared register-state model for its separate processes.
+The [LLVM register intrinsics](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-read-register-llvm-read-volatile-register-and-llvm-write-register-intrinsics) read or write the current value of a named machine register.
+A volatile register read can produce side effects and a different value on each call.
+Separate stack-pointer samples do not establish a relation refutation, even for identical module bytes.
+
+The rule applies to either module, both poison policies, and fresh or retained replay.
+`permitted_externals` cannot override the refusal.
+Calls with discarded results remain outside this profile.
+Unused declarations, names, labels, comments, and metadata strings do not supply a register call.
+The rule preserves original module bytes, binding digests, and `all-u64-pairs`.
+
+Native replay admits `llvm.abs`, `llvm.ctlz`, and `llvm.cttz` calls only with a constant false poison flag.
+The same check applies to base names and overloaded names.
+The accepted literals are `i1 false` and `i1 0`.
+Any other flag reports `unsupported` before driver creation.
+The rule applies to both modules, both poison policies, and fresh or retained replay.
+
+`permitted_externals` cannot override this refusal.
+The argument reader uses lexical tokens for nested operands, quoted names, and comments.
+The lane does not infer a safe input range for a true poison flag.
+
+LLVM defines [poison at signed minimum for `llvm.abs`](https://releases.llvm.org/18.1.4/docs/LangRef.html#llvm-abs-intrinsic).
+It also defines poison at zero for [`llvm.ctlz`](https://releases.llvm.org/18.1.4/docs/LangRef.html#llvm-ctlz-intrinsic) and [`llvm.cttz`](https://releases.llvm.org/18.1.4/docs/LangRef.html#llvm-cttz-intrinsic).
+These conditions apply when the poison flag is true.
+
+Native replay admits `extractelement` and `insertelement` only for fixed-length vectors with a constant index.
+The index must be a nonnegative decimal integer below the vector length.
+It must fit its declared integer width.
+Boolean `i1 false` and `i1 true` follow the same bounds.
+
+Variable indices, computed indices, and scalable vectors report `unsupported` before driver creation.
+The rule applies to both modules, both poison policies, and fresh or retained replay.
+The lane does not infer index bounds from masks or other instructions.
+The rule preserves `all-u64-pairs` and original module bytes.
+
+LLVM defines poison for an out-of-range [`extractelement` index](https://www.llvm.org/docs/LangRef.html#extractelement-instruction) or [`insertelement` index](https://www.llvm.org/docs/LangRef.html#insertelement-instruction).
+
+The native profile rejects `fptosi` and `fptoui` before driver creation.
+Both scalar and vector forms report `unsupported`, under either poison policy and in either module.
+Retained replay repeats the same admission check.
+Even a constant or guarded conversion stays outside this profile.
+
+The lane does not prove that every floating value fits the destination integer type.
+LLVM defines poison for [signed conversions](https://llvm.org/docs/LangRef.html#fptosi-to-instruction) and [unsigned conversions](https://llvm.org/docs/LangRef.html#fptoui-to-instruction) when the result cannot fit.
+NaN and infinite inputs also produce poison.
+The rule preserves original module bytes and `all-u64-pairs`.
+Names, labels, comments, and unused declarations do not supply a conversion instruction.
+
+The native profile rejects `llvm.lround.*`, `llvm.llround.*`, `llvm.lrint.*`, and `llvm.llrint.*` before driver creation.
+Both modules, both poison policies, and fresh or retained replay use this rule.
+`permitted_externals` cannot override the refusal.
+Even an in-range constant call stays outside this profile.
+
+LLVM does not fix the integer result when the rounded value exceeds the result type.
+It defines this result as equivalent to `freeze poison`, not immediate undefined behavior.
+Native replay does not model this choice.
+See the LLVM definitions for [`lround`](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-lround-intrinsic), [`llround`](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-llround-intrinsic), [`lrint`](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-lrint-intrinsic), and [`llrint`](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-llrint-intrinsic).
+
+The rule preserves original module bytes and `all-u64-pairs`.
+Names, labels, comments, metadata strings, and unused declarations do not supply an intrinsic call.
+
+The native profile also rejects `ptrtoint` before driver creation.
+This includes scalar and vector conversions, constant expressions, null pointers, and integer-to-pointer round trips.
+Both modules, both poison policies, and retained replay use the same rule.
+
+LLVM [`ptrtoint`](https://llvm.org/docs/LangRef.html#ptrtoint-to-instruction) converts pointer representation bits to an integer.
+Native replay compares separate processes without a shared pointer model.
+Function addresses can differ between processes even when module bytes match.
+`permitted_externals` cannot override this refusal.
+The rule preserves original module bytes and `all-u64-pairs`.
+
+`freeze` with an ordinary operand remains supported.
+This guard does not establish general LLVM definedness.
+
+This profile admits exactly one function definition per module.
+The lexer counts top-level `define` tokens, not text inside comments, strings, or symbol names.
+Tabs and line breaks do not hide extra function definitions.
+`permitted_externals` does not change this definition limit.
+
+Inline assembly and module assembly are outside this scalar profile.
+Both forms report `unsupported` before driver creation, including retained replay.
+`permitted_externals` cannot admit assembly.
+The lexer does not treat `asm` in comments, strings, names, or labels as assembly.
+
+Each module must declare exactly one top-level target triple and one data layout.
+The declaration values must match the request.
+Comments and quoted data do not supply declarations.
+Repeated target declarations report `unsupported` before replay.
+Tabs, line breaks, and trailing comments do not change the declaration values.
+
+The declaration check decodes hexadecimal LLVM string escapes before comparison.
+It preserves the original module bytes.
+Malformed escapes and decoded strings outside UTF-8 report `unsupported` before replay.
+
+The body checks include instructions after `{` on the definition line.
+The same refusal rules apply to source modules, target modules, and retained replay.
+The token checks ignore comments and quoted data, and match opcode words outside names and labels.
+Tabs, line breaks, and type punctuation do not hide a restricted opcode.
+An opcode can directly follow a label or precede a named type.
+The word check is not a complete LLVM parser.
+
+The memory rule also checks decoded LLVM intrinsic names.
+LLVM `memcpy`, `memmove`, and `memset` intrinsics report `unsupported` before driver creation.
+Overloaded and inline forms follow the same rule.
+`permitted_externals` cannot override this memory restriction.
+
+Masked and vector-predicated loads, stores, gathers, and scatters follow this rule.
+Masked `expandload` and `compressstore` also report `unsupported` before driver creation.
+The check includes `llvm.experimental.vp.strided.load` and `llvm.experimental.vp.strided.store`.
+Plain, quoted, and hexadecimal symbol spellings follow the same rule.
+The [LLVM Language Reference](https://llvm.org/docs/LangRef.html#masked-vector-load-and-store-intrinsics) defines these vector memory operations.
+
+The memory-free profile rejects `atomicrmw`, `cmpxchg`, and `fence` before driver creation.
+This rule also applies when `permitted_externals` lists the referenced global.
+
+The profile rejects the `va_arg` instruction and the LLVM `va_start`, `va_copy`, and `va_end` intrinsics before driver creation.
+Variadic argument state is outside the memory-free profile.
+Plain, quoted, and escaped intrinsic names follow the same rule.
+Unused declarations, local names, labels, and comments do not add variadic state operations.
+
+`llvm.stacksave.*` and `llvm.stackrestore.*` report `unsupported` before driver creation.
+Stack-state operations remain outside the memory-free profile.
+The rule covers both modules, both poison policies, and fresh or retained replay.
+A name in `permitted_externals` cannot override the refusal.
+Unused declarations, local names, labels, comments, and metadata strings do not supply a stack-state operation.
+LLVM defines [stack-save](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-stacksave-intrinsic) and [stack-restore](https://releases.llvm.org/21.1.0/docs/LangRef.html#llvm-stackrestore-intrinsic) as operations on the function stack.
+
+The declaration lexer retains function bounds, including inline functions and aggregate prefix data.
+The body checks stop before later declarations.
+An unused intrinsic declaration does not add a body memory operation.
+Integer-only intrinsics such as `llvm.bswap` and `llvm.vp.add` remain eligible for replay.
+
+The profile reads UTF-8 LLVM text.
+External permissions compare decoded symbol names.
+Symbols such as `@abs`, `@"abs"`, and `@"a\62s"` share the permission name `abs`.
+One lexical scan identifies opcode words and external references.
+Invalid text, malformed name escapes, and non-UTF-8 symbol names report `unsupported` before replay.
+The comparison does not change the retained module bytes.
+
+A request may declare one `control` by name.
+The caller supplies both modules, so the control is a declared pair and not an injected mutation.
+That control must refute the pair for `pass`, and a pair that still agrees reports `fail`.
+A discovered disagreement keeps the name `fail`.
+So a declared control never hides a defect.
+
+The report states its `obligation` in words.
+An equivalence request reads `both directions`. A refinement request names its one direction.
+An agreeing pair stays `unverified`, because no relation checker runs here.
+The detail names the sample count, so a reader sees that 16 boundary pairs ran and not every u64 pair.
+A refinement agreement also says that agreement does not establish a refinement.
+A module that fails to build or link reports `unsupported` and names its first error line.
+A process that hits the timeout or the storage limit names its stage.
+The obligation and the binding both move when the relation or its direction changes.
+A target module in bitcode reports `unsupported` because this profile reads textual IR only.
+An equivalence request needs the `both` direction. A refinement request names one direction.
+A body with a branch, a `phi`, a memory access, or an unpermitted external reports `unsupported` with the offending token.
+A module triple or data layout that differs from its declaration reports `unsupported`.
+A changed input domain, relation, direction, triple, argument list, result, attribute set, poison policy, or external set moves the binding digest.
+The report retains the binding and both module identities.
+
+An admitted pair then receives one executable replay.
+Both modules compile through the recorded Clang at `-O2`, each against its own generated driver.
+The drivers call the source and target entries that the request names.
+They remain in `replay-source.c` and `replay-target.c`.
+Each replay identity records the called entry and the driver digest.
+The `renamed-entry.json` fixture uses distinct entry names.
+Each driver runs 16 boundary input pairs: both words from `0`, `1`, `2^63`, and `2^64−1`.
+Each side must return exactly 16 unsigned decimal output records within the u64 range.
+Missing, extra, malformed, or out-of-range records report `harness_error`.
+The replay retains the failed execution output and creates no comparison samples.
+A declared control cannot turn an output error into a refutation.
+A disagreement reports `fail` with the input pair and both results.
+A process timeout reports `timeout`, and a storage stop reports `storage_limit`.
+Neither becomes an agreement, and a full sample still stays `unverified`.
+Full agreement reports `unverified`, because an execution sample never proves a universal relation.
+The replay keeps both module digests, both binary digests, and every sample.
+
+The lane runs no independent pair checker on this host.
+A universal relation needs the Alive2 tool that [#124](https://github.com/brittonr/compiler-lab/issues/124) pins.
+## Targets
+
+| Mode | Evidence and needs |
+| --- | --- |
+| `compile-only` | Artifact and compiler output only |
+| `native` | Direct host execution. Set `--target` to the host triple |
+| `wasmtime` | Explicit Cranelift and Winch execution |
+| `emulator` | External `--runner` and runner arguments |
+| `ssh` | Dedicated `--endpoint` with `--isolated-endpoint` |
+
+```sh
+nix develop .#validation --command ./target/debug/compiler-lab validate target \
+  --toolchain nightly-2026-10-19 \
+  --target wasm32-unknown-unknown --mode wasmtime --out runs/validation-wasm
+```
+
+Prepare the target sysroot and runner first.
+`--sysroot` and `--linker` select explicit artifacts.
+An absent mode rejects its own options before the run starts.
+For example, `--runner` needs `--mode emulator` and `--endpoint` needs `--mode ssh`.
+Each `--runner-arg` supplies one argument.
+Emulator mode needs exactly one argument equal to `{binary}`.
+A missing or repeated `{binary}` argument is an invalid argument with exit `2`.
+SSH mode rejects shared endpoints.
+An absent or unsafe endpoint is an invalid argument with exit `2`.
+
+`--ssh`, `--scp`, `--ssh-arg`, and `--scp-arg` select transport tools and arguments.
+Do not supply a remote command through `--ssh-arg`.
+Reports bind sysroot, linker, runner, target, architecture, operating system, and artifact hashes.
+Compilation alone does not prove target execution.
+Emulator and runtime evidence do not establish native hardware behavior.
+
+## Snapshots
+
+Capture runs need an installed dated nightly.
+The stable default cannot pass `-Z` flags, and the command then reports `unverified`.
+The `detail` field keeps the compiler message.
+
+```sh
+./target/debug/compiler-lab validate snapshots \
+  --toolchain nightly-2026-10-19 --out runs/snapshot-mir \
+  capture --source src/validation/mir_fixtures/drop_order.rs
+
+./target/debug/compiler-lab validate snapshots --out runs/snapshot-charon \
+  capture --producer charon --charon bin/charon \
+  --source src/validation/mir_fixtures/drop_order.rs
+```
+
+Prepare the selected binaries before use.
+MIR uses `-Zunpretty=mir`.
+Charon reads pinned LLBC JSON and accepts only Charon `0.1.x` encodes.
+Snapshots retain schema, source BLAKE3, and producer identity.
+Charon records `charon_version`.
+
+MIR replaces absolute source paths with `<source>`.
+Charon retains local crate functions and masks numeric item IDs and source locations.
+These values can change after unrelated function additions.
+
+Verus capture uses `--no-verify` and reads one VIR stage:
+
+```sh
+./target/debug/compiler-lab validate snapshots --out runs/snapshot-verus \
+  capture --producer verus --verus bin/verus --vir-stage vir --source probe.rs
+```
+
+Supply your own Verus `probe.rs`.
+An absent stage returns `unverified`.
+`--vstd` retains the standard library.
+Otherwise, capture adds `--no-vstd`.
+
+Verus masks source spans and rustc local IDs.
+Capture does not establish proof acceptance.
+See [proof workflows](proof-workflows.md) for Verus setup and proof operations.
+
+`snapshots diff --before path --after path` compares retained snapshots by function.
+`churn --corpus path --before-charon path --after-charon path` captures one corpus through two Charon binaries.
+`churn-verus` uses `--before-verus`, `--after-verus`, and one `--vir-stage` instead.
+
+| Stage | Source form |
+| --- | --- |
+| `vir` | Plain VIR and the default |
+| `simple` | VIR before simplification |
+| `poly` | Polymorphized VIR |
+| `sst` | The SST form used by verification condition generation |
+
+A stage selects matching `.vir` files by their `-simple`, `-poly`, or `-sst` suffix.
+Place `--out` before the action.
+Supply your own corpus and pinned tools.
+An absent, unreadable, or malformed manifest is an invalid input, and the error names its path.
+Both churn modes report every unstable function and retain the first difference.
+
+Unknown fields and unsupported schema versions fail the command.
+`diff` reports added, removed, and changed functions, with each changed function's first different line.
+A valid diff exits `0` even when snapshots differ.
+IR differences are evidence, not failure or proof.
+
+## Tools and shells
+
+```sh
+./target/debug/compiler-lab validate tools --charon bin/charon --out runs/tools
+```
+
+The command probes all reused tools, not only the explicit Charon path.
+It probes Charon, Eurydice, Aeneas, Scylla, Verus, Lean, Lake, and Z3 binaries, plus the Vermilion checkout directory.
+Use corresponding lowercase options to select paths.
+Binary options otherwise search PATH.
+An explicit path that is not a regular file says so in its tool entry.
+Reports retain resolved paths, BLAKE3 hashes, versions, and exact missing-tool errors.
+
+Missing tools produce `unavailable` and exit 1.
+A failed version probe preserves binary availability and records its error.
+A binary that cannot start reads as absent.
+A refused snapshot, provenance, corpus, or revisions run keeps its cause in `detail`.
+A regression bundle with no recognized record names its path.
+A report with no cause keeps no `detail` field, and it never holds an empty string.
+A Terrane timeout names the millisecond bound that the caller set.
+A target run names its first failing stage at the top level.
+A refusal names the argument path that the caller supplied.
+A repair report mirrors its cause at the top level.
+A memory report mirrors its error and names the setup record.
+A synthesis report names its first failing observation at the top level.
+A bundle refusal names the bundle and its outcome.
+A build-system and an oracle-matrix refusal name their adapter or path.
+A pipeline and a source-fuzz report carry their first cause in detail.
+A matrix and a blocked MIR run carry their cause, and a blocked check names its prerequisite.
+The MIR dump probe carries the filter that the caller set.
+A snapshot on a compiler without unstable flags reports unsupported.
+A matrix detail names its first failing check.
+A closed output pipe is not a run failure, and the verdict lines stay quiet.
+Every verdict line of coverage, guided, benchmark, reduce, lab, self-test, and build-system corpus uses that rule.
+A diagnostic line on stderr follows the same rule.
+A build-system refusal names the setup path, tool, or source that failed.
+An assembly-proof refusal names the target, address, or bound that failed.
+A binary-proof refusal names the escaping source or the control that failed.
+A RISC-V capture refusal names the mode, address, bound, or range that failed.
+An LLVM-lane refusal names the schema, kind, profile, probe, or output that failed.
+A hardware refusal names the role, signedness, overflow rule, order count, or shape that failed.
+A Verus-artifact refusal names the compiler, target, or stderr line that failed.
+An RTL-protocol refusal names the checked bound and the retained counterexample path.
+An RTL-protocol check shallower than the declared bound is unverified, and the verdict line names the report outcome.
+An RTL-equivalence pass names the simulation inputs and the equivalence proof.
+An RTL-synthesis pass names its stages, and the unsupported metrics stay named.
+An isolation pass and refusal name the cases and the part that differs.
+A revisions pass names the revision count and the cache protocol check.
+A MIR report names its outcome, and a refused flag probe names the flags.
+A cache-protocol pass names its cases and generated states.
+A conformance report names its outcome, and the detail names the fixture runs.
+A matrix report names its outcome, and a refused child check names its own.
+A repair-protocol pass names its acceptance cases.
+A semantic search with an unresolved location stays unverified.
+A comparison with no admitted candidate record stays unverified.
+A source-fuzz campaign pass names its trials and its eligible screens.
+A source-fuzz replay pass names the trial, the seed, and the failure kind.
+The self-test report names its outcome beside its results.
+A campaign report names its outcome beside its case counts.
+A guided report names its outcome beside its case counts.
+A reduction report names its outcome beside its status text.
+A corpus report names its outcome, and a stopped corpus names the failing project.
+A regression predicate report names its outcome beside its observation.
+A stored assertion diagnostic keeps its source indentation and still matches the observed message.
+A lifecycle pass names its case count beside its outcome.
+A shared RTL parameter reaches the tools without padding, and a parameter that no module declares is a harness error.
+A padded module name reaches the lane trimmed, and an empty one refuses.
+A padded tool program name reaches the lane trimmed.
+A repeated conformance fixture name refuses before any run.
+A hardware request with a narrower claim set names the contract claim that it skips.
+A rejected receipt claim stays visible even when the request does not require it.
+A joined hardware refusal holds one period between its sentences.
+A benchmark pass names its row count beside its outcome.
+A benchmark selection with no row stays unverified.
+A failing benchmark names its first failing row, and each row prints the snake_case outcome name.
+An incompatible benchmark baseline joins its reasons as separate sentences.
+A synthesis parameter reaches the netlist simulation, so the retained netlist holds no parameter override.
+A guided case line matches every count to its noun.
+A campaign case line names its first outcome that is not a pass.
+A MIR source preparation failure keeps its own outcome rather than a bare fail.
+A refused Terrane runtime keeps the cause that its evidence recorded.
+A passing corpus names the project count that passed.
+A refused tool keeps a message, so its line never ends with a colon.
+A teacher corpus names its record count, and its outcome uses the shared vocabulary.
+A refused native command names its exit state or its signal.
+A proof stage names its process status, and it never shows a Rust debug name.
+A campaign counts an unresolved case apart, and it exits successfully only on a pass.
+A replay line names its first outcome that is not a pass.
+A passing native candidate names the comparison count that agreed.
+A repeated RTL or harness input names its path rather than judging a broken closure.
+A shallow protocol bound stays unverified, and only a rejected safety property fails.
+A refused build-system command names its status and its exit state.
+A failed guided trial names its first observation outcome.
+A storage stop names its cause without the internal bracket, and the report always holds a detail.
+A comparison bundle without its report names the absent report path.
+A coverage detail ends with a full stop.
+A declared control detail ends with a full stop.
+A benchmark, lifecycle, or corpus pass detail ends with a full stop.
+A Kani and tool inventory detail ends with a full stop, and the absent tool names join with "and".
+A dataset, native candidate, frontier, and netlist mismatch detail ends with a full stop.
+The self-test line prints its outcome name and the report keeps a detail.
+A refused native command ends its detail with a full stop.
+A proof lane error detail ends with one full stop.
+A debugger, isolation, native artifact, and source fetch detail ends with one full stop, and a stop inside a closing bracket stays alone.
+A provenance detail ends with one full stop.
+A regression predicate report names its verdict in the detail.
+A regression bundle detail ends with one full stop.
+A joined hardware refusal ends with one full stop.
+A builtin conformance pass names its fixtures and ends its refusal with a stop.
+An RTL equivalence observation detail ends with one full stop.
+An RTL synthesis observation detail does the same.
+A joined protocol refusal keeps one period between reasons and at the end.
+An absent comparison candidate reads as its own sentence.
+A bundle without its netlist names its outcome and the cause.
+A refused comparability key names the digest that the baseline holds.
+A replay report and each executed bundle report name their outcome, their verdict, and their first cause, and the cause reads as one sentence.
+A campaign result names the same three fields.
+A guided trial names its outcome.
+A blocked LLVM translation lane names its cause, and a shared cause appears once.
+A capability matrix names an absent program without the lane prefix.
+A benchmark comparison of two cache modes is incompatible, and its detail reads as sentences.
+A comparison of two compiler-path or backend selections is incompatible too.
+A benchmark whose rows share one failure kind keeps that name at the top level.
+A benchmark row with no cause keeps no detail field.
+A proof source refusal names the resolved path that it needs.
+A missing RISC-V proof library reports unavailable.
+A Terrane timeout keeps its bound, its recorded cause, and one advice sentence apart.
+A replay or reduction bundle that is an existing file refuses as a non-directory.
+A semantic case path that is not a file refuses before the read.
+A formal transition contract that is not a file refuses by its role.
+An RTL equivalence source that is not a file refuses by its role.
+A self-test manifest that is not a file refuses with the supplied path.
+Each isolation case follows the same rule.
+A regression record that does not decode reports `harness_error`, and the detail names the record.
+A malformed regression case program names its path.
+An unreadable or malformed lab record names its path in the refusal.
+A checkout directory without entries reads as absent.
+
+The development shell provides Icarus, Verilator, and Yosys from the pinned nixpkgs.
+The `rtl-equivalence` route uses Yosys for all-input equivalence and Icarus for simulation.
+The report keeps each candidate observation, and `detail` names the first cause.
+
+The [validation shell](../nix/validation.nix) pins `nightly-2026-10-19` with rust-src, Miri, cg-clif preview, and `wasm32-unknown-unknown`.
+It also supplies Python and cargo-bisect-rustc.
+Use `nix develop .#validation --command` before commands that need these tools.
+Optional LLDB, daemon, checkout, proof, emulator, and remote tools need separate setup.
+See [development](development.md) and [formal verification](formal-verification.md) for these prerequisites.
+
+```sh
+nix build .#validation-toolchain
+nix build .#checks.aarch64-darwin.validation --no-link --print-out-paths
+nix build .#checks.aarch64-linux.validation --no-link --print-out-paths
+nix build .#checks.aarch64-linux.debugger --no-link --print-out-paths
+nix build .#checks.aarch64-linux.validation-gcc --no-link --print-out-paths
+```
+
+Select checks for your native platform or a configured builder.
+Validation runs revisions, MIR, two conformance fixtures, the built-in corpus, and Wasmtime.
+Linux debugger checks use the native Linux sandbox.
+Linux validation-gcc runs every matrix check through cg-gcc.
+
+The flake exposes `checks.<system>.lifecycle`, `checks.<system>.cache-protocol`, and `checks.<system>.repair-protocol` for installed CLI checks.
+Run installed isolation controls outside the Nix build sandbox.

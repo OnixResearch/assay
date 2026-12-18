@@ -1,0 +1,19 @@
+[package]
+name = "assay"
+description = "Compose model benchmarks from a Nickel catalog, run them through Harbor, and report per-cell outcomes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+assay-core = { workspace = true }
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true }
+clap = { workspace = true }
+anyhow = { workspace = true }
+toml = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["std", "alloc"] }
+
+[lints]
+workspace = true

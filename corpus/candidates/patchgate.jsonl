@@ -1,0 +1,1 @@
+{"commit":"c677dd80a132603fbc7c2411ba3109b50db47aa2","date":"2026-10-19","subject":"Preserve Harbor failures and verify backend lifecycles","source_files":["devenv.nix","harbor/controls.py","harbor/environment.nix","harbor/lifecycle.py"],"test_files":["harbor/test_controls.py"],"source_lines":417,"test_lines":77,"changes":[]}

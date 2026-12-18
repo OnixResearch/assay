@@ -1,0 +1,53 @@
+diff --git a/src/validation/rtl_equivalence.rs b/src/validation/rtl_equivalence.rs
+index 06d3396..d736ea8 100644
+--- a/src/validation/rtl_equivalence.rs
++++ b/src/validation/rtl_equivalence.rs
+@@ -603,6 +617,16 @@ fn a_range_counts_its_bits() {
+     assert_eq!(port_width(continued, "input", "y"), Some(64));
+     let mixed = "module m(input [63:0] x, input [7:0] y);\nendmodule\n";
+     assert_eq!(port_width(mixed, "input", "y"), Some(8));
++    for span in ["[6_3:0_0]", "[0_0:6__3]", "[63_:0_]", "[0_0_6_3:0_0_0]"] {
++        let source = format!("module m(input {span} x, y);\nendmodule\n");
++        for port in ["x", "y"] {
++            assert_eq!(
++                port_width(&source, "input", port),
++                Some(64),
++                "{span}: {port}"
++            );
++        }
++    }
+ }
+ 
+ #[test]
+diff --git a/src/validation/rtl_equivalence.rs b/src/validation/rtl_equivalence.rs
+index 06d3396..d736ea8 100644
+--- a/src/validation/rtl_equivalence.rs
++++ b/src/validation/rtl_equivalence.rs
+@@ -668,6 +692,11 @@ fn invalid_ranges_do_not_inherit_widths() {
+         "[18446744073709551615:0]",
+         "[0:18446744073709551615]",
+         "[18446744073709551616:0]",
++        "[18_446_744_073_709_551_616:0]",
++        "[18_446_744_073_709_551_615:0_0]",
++        "[_63:0]",
++        r"[\6_3 :0]",
++        "[6x_3:0]",
+         "[63:]",
+         "[63:0",
+         "] [63:0]",
+diff --git a/src/validation/rtl_equivalence.rs b/src/validation/rtl_equivalence.rs
+index 06d3396..d736ea8 100644
+--- a/src/validation/rtl_equivalence.rs
++++ b/src/validation/rtl_equivalence.rs
+@@ -691,6 +720,11 @@ fn range_widths_preserve_representable_boundary_values() {
+         ("[18446744073709551552:18446744073709551615]", 64),
+         ("[18446744073709551614:0]", u64::MAX),
+         ("[0:18446744073709551614]", u64::MAX),
++        (
++            "[18_446_744_073_709_551_615:18_446_744_073_709_551_552]",
++            64,
++        ),
++        ("[0_0:18_446_744_073_709_551_614]", u64::MAX),
+     ] {
+         let mut position = 1;
+         assert_eq!(range_width(span, &mut position), Some(expected), "{span}");

@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/assay-core", "crates/assay"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/OnixResearch/assay"
+rust-version = "1.85"
+
+[workspace.dependencies]
+assay-core = { path = "crates/assay-core" }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

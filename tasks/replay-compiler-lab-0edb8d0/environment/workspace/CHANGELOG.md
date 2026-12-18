@@ -1,0 +1,1433 @@
+# Changelog
+
+## Unreleased
+
+- Match bare and escaped RTL module names by logical identity. Preserve request spelling, source bytes, and exact identifier boundaries.
+
+- Count all literal packed RTL port dimensions with checked multiplication. Reject unpacked port arrays before source or netlist execution.
+
+- Check LLVM canonicalization operands before native pair replay. Preserve non-NaN constants and reject unsafe NaN sign comparisons.
+
+- Bind RTL comparisons to declared reference semantics. Reject incomplete reference declarations before ranking. Comparison key digests change.
+
+- Bind RTL comparison keys to declared input domains and port layouts. Reject missing or blank declarations before ranking. Comparison key digests change.
+
+- Apply scalar operand checks to LLVM `rint` and `nearbyint` calls before native pair replay. Preserve nearest-even results for non-NaN constants.
+
+- Check LLVM rounding-intrinsic operands before native pair replay. Preserve constant non-NaN scalar results and reject NaN, variable, or vector operands.
+
+- Apply intrinsic operand checks to base names for FMA, saturating shifts, and poison-flag intrinsics. Preserve the existing checks for overloaded names.
+
+- Check LLVM minimum and maximum intrinsics before native pair replay, including `llvm.minimumnum` and `llvm.maximumnum`. Apply the same operand rules to base names and overloaded names. Reject NaN and variable operands before driver creation.
+
+- Use source tokens for RTL port declarations and literal range bounds. Ignore comments, strings, identifier lookalikes, and local function or task ports.
+
+- Use complete source tokens for RTL module boundaries. Ignore comment, string, and identifier lookalikes without changing retained source bytes.
+
+- Accept tabs and line breaks in RTL module headers through one shared reader. Preserve exact keyword and name boundaries, source bytes, and compiler refusals.
+
+- Accept compact parameter headers in both RTL admission lanes. Treat `#` as a module-name boundary without accepting longer identifiers.
+
+- Apply frozen shared parameters to RTL synthesis references before equivalence checks. Preserve replay configuration and report reference elaboration errors as harness errors.
+
+- Check LLVM floating-point width conversions before native pair replay. Preserve non-NaN scalar constants and reject possible NaN results.
+
+- Check LLVM square-root operands before native pair replay. Preserve nonnegative scalar constants and reject possible NaN results.
+
+- Check RTL port ranges before source and netlist simulation. Reject width overflow and invalid bracket spans without a panic. Name unsupported declarations instead of an absent port.
+
+- Connect RTL contract ports by name in source and netlist simulations. Preserve named-port semantics across declaration orders.
+
+- Use selected tops in RTL source and netlist simulations. Retain domain requests and source closures so replay outputs support repeated replay and comparisons.
+
+- Match frozen RTL contract IDs, module names, and ordered parameters to their bound requests. Reject contradictions without changing coherent comparison keys.
+
+- Reject incomplete RTL comparison contract keys before ranking. Keep complete contract declarations and their comparison digests unchanged.
+
+- Bind RTL comparisons to the retained Yosys executable and simulation-model digests. Exclude changed identities and reject missing or invalid digests.
+
+- Reject RTL comparison bundles with blank trust-boundary declarations before ranking. Keep valid declaration text unchanged.
+
+- Check LLVM binary floating-point operands before native pair replay. Preserve finite scalar constants and reject possible NaN results.
+
+- Check LLVM fused multiply-add operands before native pair replay. Preserve finite constants and reject NaN, infinite, variable, or vector operands.
+
+- Check NaN-sensitive LLVM minimum and maximum operands before native pair replay. Preserve exact constant non-NaN scalar calls.
+
+- Record both guided baseline counts from the first retained case under every retention policy. Preserve those counts as later cases extend coverage.
+
+- Reject guided semantic-only retention with a zero witness-search budget before compiler preparation. Do not substitute compiler-region retention.
+
+- Reject LLVM stack-save and stack-restore intrinsics before native pair replay. Keep stack-state operations outside the memory-free profile.
+
+- Exclude RTL synthesis counts without a measurement source from comparison percentages and Pareto results.
+
+- Reject LLVM runtime and UBSan check policy intrinsics before native pair replay, without numeric failure claims from compiler policy choices.
+
+- Reject `llvm.experimental.widenable.condition` before native pair replay, without numeric failure claims for compiler-selected boolean results.
+
+- Reject non-intrinsic external references before LLVM pair replay, without numeric failure claims from different host process states.
+
+- Reject LLVM register access intrinsics before native pair replay, without numeric failure claims from separate process register states.
+
+- Check LLVM saturating shift counts before native pair replay. Preserve bounded scalar calls and reject counts outside the supported profile.
+
+- Reject LLVM `afn` flags before native pair replay, without numeric failure claims for approximate function results.
+
+- Reject unsupported attributes on referenced LLVM function declarations before native pair replay, without numeric failure claims from `noreturn` returns.
+
+- Reject unsupported LLVM entry attributes before native pair replay. Resolve referenced attribute groups without changing source bytes.
+
+- Reject LLVM `arcp` and `reassoc` flags before native pair replay, without numeric failure claims for allowed floating-point rewrites.
+
+- Reject LLVM `nsz` flags before native pair replay, without numeric failure claims for allowed zero signs.
+
+- Reject LLVM `contract` flags and `llvm.fmuladd` calls before native pair replay, without numeric claims from optional fused operations.
+  Keep block comment text outside flag and call checks.
+
+- Reject retained RTL source roles that do not match their reference or candidate inventories before replay or comparison.
+
+- Reject LLVM integer rounding intrinsics before native pair replay, without numeric claims for out-of-range results.
+
+- Reject LLVM fixed-point multiplication intrinsics before native pair replay, without numeric claims for overflow or unspecified rounding.
+
+- Reject LLVM fixed-point division intrinsics before native pair replay, without numeric results for undefined divisions.
+
+- Reject LLVM `nofpclass` constraints before native pair replay, without numeric poison samples.
+
+- Reject RTL comparison evidence without a matching retained source implementation before ranking.
+
+- Reject range constraints on referenced LLVM function declarations before native pair replay, and keep unused declarations.
+
+- Reject LLVM body-level range metadata and call attributes before native pair replay, without numeric poison samples.
+
+- Reject empty retained RTL reference source inventories before replay or comparison, even when request bindings match.
+
+- Reject LLVM hardware counter intrinsics before native pair replay instead of comparing independent counter samples.
+
+- Reject LLVM `ptrtoint` before native pair replay instead of comparing process-specific pointer representations.
+
+- Reject repeated RTL comparison bundle paths before duplicate search entries reach the Pareto frontier.
+
+- Reject LLVM `nnan`, `ninf`, and `fast` flags before native pair replay, without numeric poison samples.
+
+- Reject LLVM `fptosi` and `fptoui` before native pair replay, without numeric poison samples.
+
+- Reject LLVM `extractelement` and `insertelement` without constant in-range indices before native pair replay.
+
+- Check poison flags for `llvm.abs`, `llvm.ctlz`, and `llvm.cttz` before native pair replay, and keep false-flag calls.
+
+- Reject `llvm.assume` before LLVM pair replay, even when `permitted_externals` lists it.
+
+- Reject LLVM `disjoint`, `nneg`, and `samesign` flags before native pair replay, without numeric poison samples.
+
+- Reject RTL synthesis bundles with duplicate netlist records for one implementation before comparison ranking.
+
+- Reject unsupported retained RTL request schemas before replay or comparison, even when request bindings match.
+
+- Reject external retained-file links before RTL comparison, and limit replay to files inside its bundle.
+
+- Reject unsafe LLVM division and remainder divisors before native pair replay.
+
+- Reject RTL comparison records without complete passing observations for their own implementation.
+
+- Compare RTL implementations by retained candidate index instead of source file count.
+
+- Reject LLVM pair shifts without a constant amount below the scalar integer width before native replay.
+
+- Reject LLVM `nuw`, `nsw`, and `exact` flags before native pair replay, without numeric poison samples.
+
+- Name the key mismatch when every RTL comparison candidate bundle is incomparable.
+
+- Bind each ranked RTL comparison value to its retained record.
+
+- Preserve original record positions in RTL comparison frontiers and dominated sets.
+
+- Reject RTL comparison records with an empty or different measurement stage.
+
+- Reject RTL comparison records when their measurement and retained netlist counts disagree.
+
+- Reject LLVM variadic argument state operations before pair replay, including quoted and escaped intrinsic names.
+
+- Reject masked, vector-predicated, and strided LLVM memory intrinsics before pair replay, including quoted and escaped names.
+
+- Read LLVM definition headers with lexical tokens across tabs, line breaks, and comments.
+
+- Read LLVM formal parameters with lexical delimiters, without splitting quoted names or reading calls in an inline body.
+
+- Compare decoded LLVM definition entry names with the request before native replay.
+
+- Compare decoded LLVM target declaration strings, without changing retained module bytes.
+
+- Reject atomic memory and fence instructions before LLVM pair replay, without rejecting names, labels, or comments.
+
+- Reject LLVM memory intrinsics before pair replay, and keep unused declarations outside function body checks.
+
+- Reject explicit LLVM `poison` and `undef` values before native replay, including symbolic literals used by `freeze`.
+
+- Reject inline assembly and module assembly before LLVM pair replay, without rejecting names, labels, or comments.
+
+- Reject unsupported LLVM integer parameter attributes before native replay, without rejecting supported attributes or local names.
+
+- Count actual LLVM function definitions before replay, without counting comments or quoted data.
+
+- Read actual LLVM target declarations, reject repeated declarations, and ignore comments or quoted data.
+
+- Ignore comments and quoted names when LLVM pair admission checks restricted opcodes.
+
+- Check quoted and escaped LLVM external names against the permission list before replay.
+
+- Match LLVM opcode boundaries across whitespace and type punctuation without rejecting local names or labels.
+
+- Check first-line LLVM body instructions before native replay.
+
+- Check the full LLVM definition prefix before native replay, and reject unsupported calling conventions.
+
+- Reject LLVM pair modules whose argument or result types differ from the request.
+
+- Call each declared LLVM entry through a separate retained replay driver.
+
+- Reject missing, extra, malformed, and out-of-range LLVM pair replay output before any comparison.
+
+- Refuse a self-test manifest that is not a file.
+
+- Refuse an RTL equivalence source that is not a file.
+
+- Name the formal transition contract in a refusal.
+
+- Refuse a semantic case path that is not a file.
+
+- Refuse a replay or reduction bundle that is a file.
+
+- Read the Terrane detail as separate sentences.
+
+- Report a missing RISC-V proof library as unavailable.
+
+- Name the resolved proof source path in a refusal.
+
+- Keep no detail field on a benchmark row that passed.
+
+- Keep a shared benchmark row failure kind at the top-level outcome.
+
+- Compare every compiler path and the backend selection in a benchmark baseline.
+
+- Compare the cache mode of a benchmark baseline and a current run.
+
+- Name an absent capability program without the lane prefix.
+
+- Name the cause of blocked LLVM translation lanes in the report.
+
+- Name the outcome on each guided trial.
+
+- Name the outcome, the verdict, and the cause on each campaign result.
+
+- Name the outcome, the verdict, and the cause in each executed bundle report.
+
+- Read the replay cause as one sentence.
+
+- Name the outcome, the verdict, and the first cause in a replay report.
+
+- Name the baseline comparability digest on a key refusal.
+
+- Reword a comparison refusal for a bundle without its netlist.
+
+- Read an absent comparison candidate as its own sentence.
+
+- Keep one period in a joined protocol refusal.
+
+- Route an RTL synthesis observation detail through the sentence helper.
+
+- Route an RTL equivalence observation detail through the sentence helper.
+
+- Name the conformance fixtures on a builtin pass.
+
+- End a joined hardware refusal with one full stop.
+
+- Route the regression bundle detail through the sentence helper.
+
+- Name the regression predicate verdict in the report detail.
+
+- Route the provenance details through the sentence helper.
+
+- Route five more lane details through the sentence helper.
+
+- Route a proof lane error detail through one sentence helper.
+
+- End the native exit detail with a single full stop.
+
+- Print the self-test outcome name, and keep a self-test detail.
+
+- End four more lane details with a full stop.
+
+- Join the absent tool names with "and" and end the Kani detail with a stop.
+
+- End a benchmark, lifecycle, or corpus pass detail with a full stop.
+
+- End a declared control detail with a full stop.
+
+- End a semantic coverage detail with a full stop.
+
+- Name the absent synthesis report path on a comparison refusal.
+
+- Name the comparison row list in the benchmark guide.
+
+- Name the storage cause without an internal bracket, and keep a report detail.
+
+- Name the first observation outcome on a failed guided case line.
+
+- Name the status and the exit state on a refused build-system or Kani command.
+
+- Document the unverified case count in the campaign report guide.
+
+- Keep an unreached cover or a shallow bound at unverified in the protocol lane.
+
+- Refuse a repeated RTL or harness input in the protocol lane.
+
+- Name the comparison count on a passing native candidate.
+
+- Name the first non-pass outcome on a replay line.
+
+- Count an unresolved campaign case apart, and exit successfully only on a pass.
+
+- Name the process status on a proof stage and on a Buck or Bazel command.
+
+- Name the exit state of a refused native candidate command.
+
+- Give the teacher corpus a detail and the shared outcome names.
+
+- Keep a message on a refused tool line, and trim its detail.
+
+- Name the project count on a passing corpus run.
+
+- Keep the Terrane runtime cause in the top-level detail.
+
+- Keep the MIR source preparation outcome when the preparation fails.
+
+- Name the first non-pass outcome on each campaign case line.
+
+- Match each guided case count to its noun.
+
+- Keep the netlist testbench free of parameter overrides, because synthesis already applied them.
+
+- Join the incompatible benchmark baseline reasons as sentences.
+
+- Name the first failing benchmark row, and print each row outcome in snake_case.
+
+- Keep an empty benchmark selection unverified.
+
+- Name the row count in a benchmark pass detail.
+
+- Keep one period between the sentences of a joined hardware refusal.
+
+- Name a rejected hardware receipt claim that the request does not require.
+
+- Separate a claim outside the hardware contract from a claim that the request does not require.
+
+- Refuse a repeated conformance fixture name.
+
+- Trim a padded tool program name in both RTL lanes.
+
+- Trim a padded module name, and refuse an empty one, in both RTL lanes.
+
+- Trim shared RTL parameters, and classify an undeclared parameter as a harness error.
+
+- Name the case count in a lifecycle pass detail.
+
+- Normalize a stored assertion diagnostic before the comparison.
+
+- Name the outcome in a regression predicate report.
+
+- Name the outcome in the corpus report, and name a failing project.
+
+- Name the outcome in the reduction report.
+
+- Name the outcome in the guided report.
+
+- Name the campaign outcome in campaign.json.
+
+- Name the outcome in the self-test report.
+
+- Name the trial, seed, and failure kind in a source-fuzz replay pass.
+
+- Name the trials and eligible screens in a source-fuzz campaign pass.
+
+- Report a comparison with no admitted candidate as unverified.
+
+- Report a semantic search with an unresolved location as unverified.
+
+- Name the acceptance cases in a repair-protocol pass.
+
+- Name the matrix outcome, and the child report names its own outcome.
+
+- Name the conformance outcome and the fixture runs that passed or failed.
+
+- Name the cases and generated states in a cache-protocol pass.
+
+- Name the MIR report outcome and the flags that a probe refused.
+
+- Name the revision count and the cache protocol check in a revisions pass.
+
+- Name the differing part in an isolation refusal and the case count in a pass.
+
+- Name the passing stages and the unsupported metrics in an RTL-synthesis pass.
+
+- Name the simulation and equivalence evidence in an RTL-equivalence pass.
+
+- Report a shallow RTL-protocol check as unverified, and print the report outcome.
+
+- Name the checked bound and the retained counterexample in RTL-protocol refusals.
+
+- Name the compiler, target, and stderr line in Verus-artifact refusals.
+
+- Name the role, signedness, overflow rule, and shape in hardware refusals.
+
+- Name the schema, kind, profile, and probe in LLVM-lane refusals.
+
+- Name the mode, address, bound, and range in RISC-V capture refusals.
+
+- Name the escaping source and the upstream control in binary-proof refusals.
+
+- Name the target, code address, and search bound in assembly-proof refusals.
+
+- Name the setup path, the declared tool, and the source in build-system refusals.
+
+- Quiet a diagnostic line on stderr as well.
+
+- Send every verdict line through one quiet writer.
+
+- Keep a lane quiet when the reader closes the output pipe.
+
+- Name the first failing check in a joined matrix detail.
+
+- Report a stable-compiler snapshot refusal as unsupported, not unverified.
+
+- Carry the caller dump filter into the MIR capability probe.
+
+- Carry the child cause into a matrix detail and name the blocked MIR prerequisite.
+
+- Mirror the pipeline error and the source-fuzz replay cause in detail.
+
+- Name the absent spec project and the first failing build adapter.
+
+- Name the netlist-less bundle and its outcome in a comparison refusal.
+
+- Name the first failing synthesis observation at the top level.
+
+- Mirror the memory error in a top-level detail and name detector_setup.stderr.
+
+- Mirror the repair external cause in a top-level detail.
+
+- Name the absent reference flag and the file that is not a synthesis bundle.
+
+- Name the first failing target stage and the absent library path.
+
+- Name the millisecond bound in a Terrane timeout detail.
+
+- Drop the empty `detail` field from a passing isolation report and from each passing case.
+
+- Name the first candidate cause in the RTL equivalence report detail.
+
+- Name the kernel and compiler-identity records in their refusals.
+
+- Name the case record in a regression decode refusal.
+
+- Label an undecodable regression record a harness error and name it in `detail`.
+
+- Name the bundle in a regression refusal that finds no record.
+
+- Record the cause under `detail` in the provenance, corpus, and revisions reports.
+
+- Read an empty checkout directory as absent in the tools record.
+
+- Name the absent tools in the tools report detail, and read a binary that cannot start as absent.
+
+- Record a snapshot capture error under `detail`, where every reader looks.
+
+- Name the record in a source-fuzz replay refusal.
+
+- Record the build-system error under `detail`, where every reader looks.
+
+- Name the executable in a refused LLDB inspection.
+
+- Name the dated detector toolchain and the unsupported host in memory refusals.
+
+- Name the first error line of a failed Miri sysroot setup.
+
+- Bind the semantic evaluation count and labels to a fresh search.
+
+- Bind a retained semantic seed to the case seed.
+
+- Bind the retained witness record to the semantic replay.
+
+- Record the retained bundle in an LLVM pair replay report.
+
+- Name the changed part in an LLVM pair replay refusal.
+
+- Name the first dirty path in a checkout error.
+
+- Name the checkout revision and the pin in a mismatch error.
+
+- Report a failed checkout identity command as a harness error.
+
+- Name the absent Rust checkout or suite path in a conformance error.
+
+- Join hardware refusal reasons as sentences, and say an absent claim.
+
+- Refuse a protocol contract that declares no safety property or cover.
+
+- Join protocol refusal reasons as separate sentences.
+
+- Keep the child lane's outcome in a matrix record, and label each failing check.
+
+- Name the failing checks in a failed matrix report.
+
+- Name the refused flags in a MIR flag-probe detail.
+
+- Refuse a malformed corpus manifest as an invalid input.
+
+- Refuse an absent corpus manifest as an invalid input.
+
+- Say one evaluation in a semantic budget stop.
+
+- Say one program location in the semantic coverage detail.
+
+- Let a port after a comma inherit the range before it.
+
+- Count a port range width in either order.
+
+- Keep reading the top body across a commented endmodule.
+
+- Say declared rather than injected for an LLVM pair control.
+
+- Name the stage that a pair replay timeout or storage limit stopped.
+
+- Name the failing stage and error line when a pair module does not build.
+
+- Name the boundary sample count in an LLVM pair agreement.
+
+- Say that a boundary agreement does not establish an LLVM refinement.
+
+- Refuse a repeated shared parameter name.
+
+- Reuse the recorded parameters when a run replays.
+
+- Send a shared RTL parameter to Icarus and Yosys in the equivalence lane.
+
+- Name the reasons that a refused baseline record earned.
+
+- Guard every equivalence stage marker with a fixture run.
+
+- Refuse a candidate closure that repeats an earlier candidate.
+
+- Name the build stage apart from the simulation stage.
+
+- Name all five synthesis stages in the validation guide.
+
+- Refuse a synthesis comparison whose candidate bundle is the baseline bundle.
+
+- Refuse a candidate closure that matches the reference bytes.
+
+- Read the interface stage from the top module body alone.
+
+- Read the interface stage from ANSI headers and separate port declarations alike.
+
+- Name every receipt claim that falls outside the hardware contract.
+
+- Bind the compared reference source into the synthesis comparability key.
+
+- Admit imported lifecycle traces before any model case, so a refusal never waits behind model work.
+- Give the documented fixnum control an explicit deadline that a real Chicken compile fits.
+
+- Share the 64-bit interface stage between RTL admission and synthesis.
+
+- Refuse a candidate whose top-module ports differ from the frozen 64-bit interface.
+
+- Make a retained protocol counterexample read as JSON, and mark its normalization.
+
+- Publish the hardware fixture verdicts in one inventory, and test them against the directory.
+
+- Refuse a synthesis bundle whose separate request record drifts from its report.
+
+- Keep an engine error, an incomplete candidate closure, and a checked defect distinct in synthesis.
+
+- Report another Yosys failure as a harness error, and refuse a malformed shared parameter.
+
+- Test that the command selection table names every validation subcommand.
+
+- Keep a replay timeout and a storage stop distinct from an LLVM pair agreement.
+
+- Label an injected LLVM pair control apart from a discovered defect, and refuse another convention or attribute.
+
+- Replay a retained LLVM IR pair from its copied modules, and state the obligation in words.
+
+- Replay an admitted LLVM IR pair over sixteen boundary inputs, and report a disagreement with its witness.
+
+- Admit caller-supplied LLVM IR pairs under one versioned relation, and refuse unsupported bodies at once.
+
+- Admit a sparse switch that lowers to an equality chain, and prove its exact module theorem.
+- Add a switch case-generation profile, and prove one generated switch case end to end.
+- Publish the retained Wasm proof verdicts in one inventory, and test them against the admission.
+- Refuse a dense switch, a case with two branch or switch steps, and a loop step before the proof starts.
+- Compare admitted synthesis measurements under one frozen comparability key.
+- Refuse a percentage claim when the cell model, target, stage, or contract changes.
+- Keep generic counts apart from mapped site use, timing, and power.
+- Keep every dominated synthesis attempt inspectable, and rank only admitted records.
+- Track the program locations that generated-program inputs actually execute.
+- Search for input witnesses under one explicit deterministic budget.
+- Minimize the witness suite, and keep an unresolved location unresolved.
+- Retain semantic targets in guided campaigns, separately from region entries.
+- Record the semantic policy, budget, seed, and retention value in each campaign.
+- Replay one retained semantic search and refuse a changed program or witness.
+- Synthesize admitted combinational RTL with a pinned generic Yosys flow.
+- Simulate the retained netlist and prove it equivalent to the admitted RTL.
+- Record generic cell and wire counts, and keep timing and power unsupported.
+- Replay the synthesis flow and record any netlist digest variation.
+- Admit a witnessed RTL simulator relation as a reduction target.
+- Name one divergent backend only when two simulators agree with the model.
+- Keep a family disagreement unattributed, and retain the exact candidate module.
+- Parse each oracle-matrix contract instead of its first textual name match.
+- Record the contract extraction identity, and refuse an unknown identity on replay.
+- Reduce C++ wrong results only with one agreeing non-optimized driver reference.
+- Export a standalone C-family reproduction with the exact compile and run command.
+- Keep an exported C-family reproduction unverified when a fresh run misses the wrong result.
+- Admit external combinational RTL only after simulation and all-input Yosys equivalence.
+- Bind source closures, modules, and parameters to a refused stale digest.
+- Replay a retained combinational request from its copied source closure.
+
+- Measure native candidate kernel batches separately from process wall time.
+- Reject missing, forged, or inconsistent benchmark telemetry.
+- Add an opt-in mnemonic assembly target to dataset export.
+- Admit that target only when reassembly reproduces the exact finalized bytes.
+- Generate bounded-buffer cases with valid load and store boundaries.
+- Mutate buffer contents, lengths, and memory operations within case bounds.
+- Record the versioned generation profile in campaign and guided settings.
+- Admit a custom Zig executable for enabled C and C++ compiler matrices.
+- Keep the Zig cc and c++ subcommands with the selected executable path.
+- Reject an explicitly supplied tool option when its lane does not use it.
+- Accept explicit default tool values only for their consumers.
+- Give each Verilator optimization mode its own build directory and executable.
+- Reject a zero-exit Verilator build that does not produce the current executable.
+- Accept bounded ready/valid and FIFO transition contracts with a formal harness.
+- Check each safety property and required cover at a declared bound.
+- Keep a bounded pass separate from an unbounded or induction claim.
+- Refuse a changed contract, harness, RTL, or solver identity on replay.
+- Accept versioned hardware contracts with frozen manifest bindings.
+- Bind the complete required assertion collection in canonical identity order.
+- Declare a frozen expected-inventory strategy, partition set, and property map.
+- Admit no hardware evidence with a missing, repeated, or substituted result.
+- Keep a completion marker or optional result outside the expected inventory.
+- Require each hardware coverage entry to state its frozen assertion statement.
+- Version the hardware binding and reject a receipt from an earlier version.
+- Separate hardware inspection from evidence admission.
+- Reject historical or unattested device evidence.
+- Add the independent hardware consumer and its fixtures.
+- Retain versioned failure signatures and finer subgroups.
+- Normalize only the panic thread identifier in a diagnostic identity.
+- Retain mismatch input and buffer output witnesses.
+- Keep the broad failure category for compatible reports.
+- Publish the versioned capability matrix.
+- Check the capability inventory against lane, benchmark, and profile dispatch.
+- Document the capability matrix and its consumer.
+- Guard the source corpus manifest rules.
+- Guard the absent Kani archive rule.
+- Name the corpus manifest remedy for an unknown fixture.
+- Name the Verus case on an absent input.
+- Document the absent regression predicate rule.
+- Guard the absent revision sequence rule.
+- Name the regression predicate on a malformed input.
+- Name the revision sequence on a malformed input.
+- Name a repair trace that is not a file.
+- Name a lifecycle trace that is not a file.
+- Show the trace report on a failed assertion.
+- Correct the absent proof exit code.
+- Reject a dataset case directory.
+- Name the Verus case file on a malformed input.
+- Free the validation tests from low disk space.
+- Free the oversized trace test from disk pressure.
+- Name the supplied proof file on a malformed input.
+- Name the dataset case file on a malformed input.
+- Guard the baseline file rule.
+- Reject a source manifest directory.
+- Reject misplaced language tools in the benchmark.
+- Reject lane-scoped benchmark options outside their lanes.
+- Reject the CHICKEN fault control outside its lane.
+- Test the C matrix drivers.
+- Test the C++ matrix drivers.
+- Keep the source byte default assertion current.
+- Document the source size bound.
+- Document the campaign trial rule.
+- Document the reduce evaluation bound.
+- Document the dataset budget bounds.
+- Document the candidate option bounds.
+- Name a file output parent in the directory error.
+- Name a file output path in the directory error.
+- Reject a bundle entry that is a directory.
+- Reject a manifest directory in the coverage and guided commands.
+- Name an absent manifest path in the coverage and guided errors.
+- Test the self-test case bound.
+- Document the storage limit bounds.
+- Document the cache size bound.
+- Document the guided reduction bound.
+- Document the benchmark warm-up bound.
+- Document the benchmark sample bounds.
+- State the lane rejection rule in the option reference.
+- Link the spacewasm revision in both guides.
+- Link the Bend guide revision to its package.
+- Link the spacewasm guide revision to the code.
+- Fold the duplicate storage stop test.
+- Reject a Rust toolchain outside the Rust lane.
+- Reject the C family tool paths outside their lanes.
+- Reject the remaining tool paths outside their lanes.
+- Give the C++ failure test a longer deadline.
+- Reject each language compiler outside its lane.
+- Let the Kotlin lane select its Java runtime.
+- Reject Java tool paths outside the Java lane.
+- Reject a Go compiler outside the Go lane.
+- Reject a Bend frontend path outside the Bend lane.
+- Test the Verilog lane backend names.
+- Test the Lean lane backend names.
+- Name the Rocq lane backends in the guide.
+- Name the F* lane backends in the guide.
+- Name the Bend lane backends in the guide.
+- Test the JavaScript execution lane.
+- Test the Haskell lane modes.
+- Test the Kotlin lane modes.
+- Test the Swift lane modes.
+- Test the OCaml lane rules.
+- Test the Java lane executions.
+- Give the extraction failure test a longer deadline.
+- Test the Go lane builds.
+- Test the native lane candidates.
+- Test the documented C compiler default.
+- Test that a passing trial has no failure.
+- Test the six-digit source trial directories.
+- Test the source mutation defaults.
+- Document the replay link rule.
+- Name the corpus manifest link and its remedy.
+- Name the file when a corpus manifest does not decode.
+- Name the build source link in its error.
+- Name the source trial link and its remedy.
+- Name the file when a source trial does not decode.
+- Name the retained case when it does not decode.
+- Document the output-inside-bundle rule.
+- Name the file when a translation case does not decode.
+- Test the validation command table.
+- Say that a directory Verus binary is not a file.
+- Say that a directory proof case is not a file.
+- Reject a directory MIR source as not a file.
+- Name the generated Aeneas model read.
+- Name the checker derivation decode.
+- Name the file when a native comparison input does not decode.
+- Name the worker case file when it does not decode.
+- Name the file when a reduction report does not decode.
+- Name the file when a replay case does not decode.
+- Name the file when a failure record does not decode.
+- Test the guided storage stop numbers.
+- Test the failed worker note.
+- Test the unsupported reduction report.
+- Keep the absent bundle file check in one test.
+- Fold the duplicate timeout test into the bundle test.
+- Test the generated bundle timeout.
+- Name the pipeline error list.
+- Test the missing pipeline binary rule.
+- Reject an absent repair trace with its path.
+- Reject an absent lifecycle trace with its path.
+- Document the absent cache trace rule.
+- Test the absent WasmCert closure report.
+- Reject an absent cache trace with its path.
+- Name the source-fuzz storage options.
+- Name both needs for repeated Wasm calls.
+- Test the concurrent actor and key ranges.
+- Pin the Wasm candidate phases.
+- Scope the measured lane count in the benchmark guide.
+- Correct the benchmark distribution count.
+- Test the comparison row fields.
+- Test the revisions cache evidence.
+- Test the documented trace bounds.
+- Place the four model fields beside the cache protocol.
+- Document the daemon tool directory default.
+- Document the unverified regression record.
+- Remove the lane condition from the Rocq driver row.
+- Test the failure group digest key.
+- Reject a cg-gcc selection without its three paths.
+- Name the default fixtures in the help text.
+- Name the default conformance fixtures.
+- Name the documentation check in the development table.
+- Name every step in the release check list.
+- Limit the install_name_tool symptom to the chicken lane.
+- Document the coverage export shape.
+- Name the Verilator make remedy in the guide.
+- Test the Rust observation phase and build record.
+- Match the output remedy to the command reference.
+- Generalize the tools command help text.
+- Name the chicken lane in the install_name_tool row.
+- Test the datalog lane backends.
+- Place trial removal state in the guided results.
+- Name the cache path when its setup fails.
+- Test the documented cache size bound.
+- Test the guided cache option split.
+- Test the checker table case counts.
+- Test the both lane candidates.
+- Explain an unused compiler option in the guide.
+- Hold a load-tolerant timeout in three lane tests.
+- Name the file in a proof decode failure.
+- Name the proof evidence file in the raced size stop.
+- Check the baseline length before the read.
+- Hold the oversized baseline with a sparse file.
+- Name the oversized baseline file.
+- Name the unsupported baseline schema file.
+- Test the incompatible baseline detail.
+- Document the tool entry for a non-regular path.
+- Test the missing PATH tool remedy.
+- Test a directory tool path.
+- Name a tool path that is not a regular file.
+- Test the failed version probe entry.
+- Test the requested tool path in the report.
+- Name the bad checkout path in the tools report.
+- Name Aeneas in the probed tool list and test the set.
+- Test the existing output directory remedy.
+- Name an output directory that already exists.
+- Name the Verus root option in the guide and test it.
+- Test the missing tool report entry.
+- Correct the corpus manifest rule and test it.
+- Test the absent Vermilion root rule.
+- Name the symbolic link in a refused MIR input path.
+- Allow a symbolic link directory in an input path.
+- Correct the absent candidate input rule and test it.
+- Cover native-candidate in the storage option split test.
+- Name the free value in the storage troubleshooting row.
+- Test that a timed-out report names the stopped case.
+- Hold a low free-space floor in two evidence tests.
+- Test the storage stop text.
+- Name the free and minimum free bytes in a storage stop.
+- Test the absent replay bundle invalid argument.
+- Name the replay tools file in the workflow guide.
+- Qualify lane outputs in the bundle table and test its files.
+- Test the saved bundle lane and timeout.
+- Test the documented benchmark starting sizes and seeds.
+- Test the documented benchmark defaults.
+- Harden two observer test deadlines against parallel load.
+- Test the absent MIR source invalid argument.
+- Name a native cache-protocol actor that cannot start.
+- Name the remedy for a command that cannot start.
+- Keep the source and platform probes on PATH.
+- Probe the macOS CPU identity at its fixed location.
+- Document and test the comparison workload statuses.
+- Name the stopped cache-protocol case in its report detail.
+- Name the absent flag probe in a failed MIR report.
+- Test the documented input pair count.
+- Test the outcome mapping for an absent wrapped input.
+- Check the lane table rows against the accepted lanes.
+- Test that the lane table names every accepted lane.
+- Test the documented campaign defaults.
+- Test the documented storage defaults.
+- Test the documented timeout defaults.
+- Name the absent digest input path.
+- Name the coverage JSON and Cargo metadata paths.
+- Name three build identity input paths.
+- Name absent Kani evidence and probe target paths.
+- Name absent memory and Terrane evidence paths.
+- Name absent WASM and RISC-V proof evidence paths.
+- Name the absent proof evidence path in the assembly proof lane.
+- Add the timeout hint to the Terrane runtime stop.
+- Warn about the short Terrane default timeout.
+- Name the comparison directory inputs.
+- Split the absent tool detail into a path case and a PATH case.
+- Name the PATH search in an absent tool message.
+- Document the isolation report fields.
+- Document the cache protocol report fields.
+- Correct the native candidate report field names.
+- Document the dataset report fields.
+- Name the held-out scored input path.
+- Name the ShellCheck step in the workflow lint.
+- Document the unsupported reduction message.
+- Name the regression report fields.
+- Name the passing trial field.
+- Remove a duplicated supplement sentence.
+- Name the generated bundle files.
+- Complete the replay bundle file table.
+- Document the copied cache build record.
+- Name the zero JavaScript compilation interval.
+- Name the frontend observation phases.
+- Name the lanes affected by the Darwin shim symptom.
+- Test the Prolog lane tools.
+- Align the bare run configuration default with the run default.
+- Save the run timeout default in a generated bundle.
+- Correct the matrix fixture default and its unavailable summary rule.
+- Test the conformance fixture default.
+- Correct the snapshot report field name.
+- Correct the default conformance fixture count.
+- Name non-regular evidence artifact paths.
+- Name more non-regular input paths.
+- Name non-regular input paths in three checks.
+- Name a non-regular revision sequence path.
+- Give Rust test builds a load-tolerant default process timeout.
+- Test the build-system adapter set.
+- Remove a duplicated source default sentence.
+- Test the dataset optimization argument rule.
+- Name the absent native candidate input path.
+- Document the comparison row keys.
+- Document the coverage storage keys.
+- Document the smoke check command.
+- Document the absent self-test toolchain result.
+- Reject an unknown dataset optimization mode as an argument error.
+- Test the Wasm lane candidate set.
+- Document the determinism difference keys.
+- Test the self test storage stop note.
+- Document the iteration default.
+- Document the corpus report fields.
+- Name the absent standalone regression source path.
+- Report an absent verus-artifact root as unavailable.
+- Take the build-system report outcome from its adapters.
+- Name the first failing RISC-V artifact in the report detail.
+- Name the absent fixed repair manifest path.
+- Name the absent Kani release archive path.
+- Test the dataset case path error.
+- Name the incompatible baseline reasons in the report detail.
+- Test the compiler matrix lane rule.
+- Name the probe status when benchmark metadata fails.
+- Check benchmark storage before the git probes.
+- Document that a lane ignores compiler options for other languages.
+- Reject the compiler matrix on a lane without C or C++.
+- Test the Bend lane candidate set.
+- Document the stable snapshot capture detail.
+- Keep the docs contract tests independent of free disk space.
+- Add the free space symptom to the setup table.
+- Record the coverage storage stop counts in storage.json.
+- Document the self test storage stop note.
+- Test the generated bundle file set.
+- Document the generated bundle file set.
+- Document the native candidate input rule.
+- Document the benchmark component cache state.
+- Document the benchmark row fields.
+- Name the guided replay report path in its error.
+- Name the missing bundle files when reduction cannot start.
+- Name the missing bundle files when replay cannot start.
+- Document the daemon mode O2 and unwind limit.
+- Document the conformance fixture default.
+- Document the coverage summary keys.
+- Name each failing Terrane stage in the report detail.
+- Document that the TinyCC driver runs at O0 only.
+- Document the pipeline outcome for missing tools.
+- Reword the MIR input message to name the path.
+- Document the unavailable cg-gcc prerequisite outcome.
+- Document the unavailable verdicts outcome for an absent root.
+- Name the path when an explicit frontend binary is absent.
+- Document the scored learner file mode.
+- Name the path when a translation case file is unreadable.
+- Name the path when a dataset case file is unreadable.
+- Name the path when a revision sequence is absent.
+- Add the Darwin linker tool symptom to the setup table.
+- Skip the fixnum control when the host linker tool is unusable.
+- Add the lane-tool `PATH` symptom to the setup table.
+- Test the unavailable outcome for a missing debugger.
+- Report an unusable debugger as `unavailable` with the probe detail.
+- Reject SSH mode without an isolated and safe endpoint.
+- Reject emulator runner arguments without exactly one `{binary}` placeholder.
+- State what the four Lean backends report without their setup.
+- State the build-system source default.
+- Reject an absent MIR source before the check runs.
+- Test the documented fields of a guided storage stop.
+- Describe the failure-group key as a sixteen-character digest.
+- State the exit code for an incompatible benchmark baseline.
+- Test the file hash against a published BLAKE3 digest.
+- Test that a recorded command archive is readable by its label.
+- Record statement-audit evidence paths from the command archive that the session wrote.
+- Test every documented campaign field against a real Clif campaign.
+- Name the path when an oracle-matrix replay artifact is absent.
+- Lint every workflow with the documented actionlint command.
+- Name the before and after Verus binary when Verus churn capture is unavailable.
+- Name the before and after Charon binary when churn capture is unavailable.
+- Test the 64 KiB trace bound on the lifecycle check.
+- List the Rocq extraction script in the replay bundle table.
+- Test the documented split between guarded and ordinary storage options.
+- State the reduction evaluation default and its accepted range.
+- Say that the `gcc` development shell exists only on Linux hosts.
+- Test the documented input count of a generated case.
+- Name the baseline report path and its file rule in the benchmark error.
+- Name the chosen setup file when the build-system check cannot read it.
+- Name the path when a source corpus manifest is absent.
+- Name the manifest path when the corpus check cannot read it.
+- Reject `--python` outside compiletest conformance mode.
+- Name the path when a regression bundle is absent.
+- Name the path when a source-fuzz replay bundle is absent.
+- Reject an absent candidate case or assembly file before any run.
+- Reject an absent case or contract file before any proof run.
+- Reject an absent tactic supplement before any candidate or proof run.
+- Report `unavailable` when a native candidate replay lacks its proof closure.
+- Name the report fields that a native candidate keeps.
+- Give the private scored record owner-only permissions, as the guide describes.
+- Link the spacewasm module in the source map and test every source directory.
+- Test that the source map names every root module.
+- List the build-input, case-contract, probe, and docs-contract modules in the source map.
+- Define `unsupported` beside the differential observation labels.
+- Test that an absent proof closure reports `unavailable` in both proof lanes.
+- Keep an `unavailable` record when the provenance checks cannot start a tool.
+- Keep an `unavailable` report when the pipeline cannot start the Charon binary.
+- Say that the implementation-repair option belongs to the ExVerus program.
+- Test the relibc promise that its case, size, and seed defaults match `run`.
+- Say what `--check-lifecycle` does for the memory check.
+- Test that the CI coverage table names every workflow file.
+- Name every workflow that keeps artifacts for fourteen days.
+- Name the process deadline that the build matrix passes on hosted stages.
+- Name the default generated-model step bound for the RISC-V proof lane.
+- Name the default step bound for the Wasm proof lane.
+- Name the default proof search limit for the assembly lane.
+- Name the exact reduction report fields.
+- Name the dataset report kind and schema.
+- Name the kind that an ordinary native run report carries.
+- Say which drivers the compiler matrix adds to the C and C++ lanes.
+- Name the note that an `unverified` observation carries.
+- Consolidate the four numeric bound tests into one table with a shared parse helper.
+- Test the documented case-count bounds where the count stays affordable.
+- Test the documented generated-size bounds at both ends.
+- Test the documented seed bounds, including the largest unsigned value.
+- Test the documented timeout bounds against the parser.
+- Correct the self-test backend sentence, because the option repeats.
+- Document `--manifest-path`, the guided cache limits, and `self-test --rust-backend` in the CLI reference.
+- Test that every `run` option appears in the CLI reference.
+- Test the documented CHICKEN fixnum fault control, which must disagree with the model.
+- Raise the tight test deadlines, so a loaded machine cannot report a startup timeout as a missing output line.
+- Test the documented failure control, including its replay, from the built CLI.
+- Say that `both`, `native`, and `all` select combinations of the README lanes.
+- Fail lane tool verification when the script and the manifest declare different binaries.
+- Test that the reference Rust backend values match the CLI.
+- Test that every flag in the CLI reference exists in the command tree.
+- Test that the lane table and the `--lane` values agree in both directions.
+- Add the `verilog`, `datalog`, `prolog`, `chicken`, and `lean` lanes to the lane table, which `all` already ran.
+- Name the literal default of the build-system source option, and check the other documented defaults.
+- Pin the documented source-fuzz defaults to the campaign defaults.
+- Say that native target mode needs `--target` set to the host triple.
+- Reject target options that the selected mode cannot use, before the run starts.
+- Reject an absent `--fetch` or `--proofs-root` before a binary proof run, with exit 2.
+- Run the CLI unit suite in the native protocol workflow, with the two instrumented builds skipped.
+- Run the extension Python suites in the native protocol workflow.
+- Run every Python test file in `lab:check`, which no gate covered before.
+- Record the store name when a lane tool probe prints no digit, so version drift stays detectable.
+- Test that the repair acceptance table lists all six checked properties.
+- Test the shared case-count default that the CLI reference promises.
+- Add a docs contract test for the storage defaults, which covers six commands.
+- Remove the Verus stage list that the new table repeats.
+- List the Verus VIR stages that snapshots and provenance accept.
+- Name the two cost advisor statuses and the crossover record.
+- Show how to lint a workflow edit with actionlint, and record that both workflows pass.
+- Stop a changelog-only edit from starting the documentation job.
+- List the case observation phases, and name the exact meaning of the `artifact` and `launch` phases.
+- Say what a storage stop reports in its message.
+- Say that CI builds the package and runs its sandbox tests.
+- Build the native package in CI, so the sandbox library tests run there.
+- Say where a fuzz campaign writes each trial.
+- Point the regression example at the `trials/` directory that a fuzz campaign writes.
+- List every command that accepts storage limits, including `benchmark`, `dataset`, and `native-candidate`.
+- Read the CLI reference once in each contract test.
+- Name the `trials/` directory in the guided output table.
+- Say that a failed Clif or Wasm worker names its reason in the note.
+- Run the CLI contract tests when only documentation changes.
+- Name the reference rows that the test needs instead of counting length.
+- Say that Clif candidates run only after a reference produces values.
+- Say that the documentation job needs no Nix shell.
+- Run the documentation checks on documentation changes. No workflow covered `docs/`.
+- Reject a missing or malformed case count before a lane rerun starts.
+- Assert that a failed campaign observation records its reason.
+- Name the worker failure reason when a Clif or Wasm worker exits nonzero.
+- Test the four documented campaign counts by name, so a rename fails.
+- Say that the combined release check also validates documentation links.
+- Cover nested Nix packages in the local format check, not only the top glob.
+- Fail the include scan test when it sees no crate assets.
+- Fail the timeout table test when a command row goes missing.
+- Test the Wasm invocation cycle rule directly, beside the CLI rejection.
+- Reject Wasm invocation counts that do not divide the case input pairs, as the docs promise.
+- Say which interval holds component latency in benchmark rows.
+- Name the `work/` directory that a reduction output also holds.
+- Say that `config.json` records Rust candidates in its `daemons` array.
+- Describe the empty `tools.json` record that a lane without external tools writes.
+- Name the revision report schema instead of an inline number.
+- List every file that a failure bundle holds, including the proof-lane sources and drivers.
+- State the nightly requirement before the snapshot capture examples.
+- Name the command that owns the build cache options in the coverage docs.
+- Hold the dated nightly in one constant, and reuse the pinned Lean toolchain constant.
+- Compare the documented timeout defaults with each command in a test.
+- Document the Lean tool options that the CLI reference table omitted.
+- Compare the documented option defaults with the parsed `run` command in a test.
+- Fail a test when an `include_str!` asset lies outside the build-input copy set.
+- Hold the pinned Rust release in one constant, and fail a test when `rust-toolchain.toml` diverges.
+- Parse every documented shell block in the docs check, so a stale command fails the build.
+- Vendor the upstream Verus expression, so `nix flake check --no-build` needs no realized store path.
+- Copy build inputs through one helper, so a new `include_str!` asset reaches every fixture.
+- Make the two instrumented-build cache tests compile again: their fixture lacked the `include_str!` assets.
+- Make `self-test` compile its probe again: the snapshot lacked every `include_str!` asset.
+- Skip debug info in probe builds, so the default storage limit admits the crate.
+- Give the development shell a home directory and a Go build cache, so the Go lane compiles there.
+- Make the coverage parity check instrument `cranelift-frontend`, which its own assertion needs.
+- Run the library tests inside the Nix package, which needs no external compiler.
+- Pin every lane tool as a GC root, and rerun the lanes and the boundary suite from the pins.
+- Build the Nix package again: its source set lacked six files that `include_str!` needs.
+- Add the CHICKEN Scheme differential lane with `csi`, `csc -O0` and `csc -O3`, plus a `-fixnum-arithmetic` fault control.
+- Add the Prolog differential lane with SWI-Prolog, Scryer Prolog and Trealla over one generated program.
+
+- Prove a concrete buffer witness for the alignment and disjointness premises.
+- Reject a contradictory buffer witness and a claim that is one byte short.
+- Record the spacewasm interpreter lane and its fresh campaign evidence.
+- Record the Aeneas Rust-to-Lean stage and its fresh pipeline evidence.
+- Compare the pinned Lean version in the Lean lane version gate, and record the lane evidence.
+- Gate Lean acceptance on the official export replay and Nanoda, and record each lane pin.
+- Record the fresh LLVM translation-validation phase-one evidence.
+- Record the multiway switch shape corpus and its lane coverage.
+- Record the jump-table refusal and admission-control evidence.
+- Add the Verilog differential lane with Icarus and Verilator backends.
+- Add the Datalog lane on Souffle with an interpreted and a compiled mode, and refuse a 32-bit engine.
+- Cross-check the three finite protocol models with Veil 2.0, and match their state counts.
+
+- Define C and C++ wrapping arithmetic, masked shifts, signed ordering, and arithmetic right shift with portable unsigned helpers.
+- Add C++, Zig 0.14, Go, Java, OCaml, Haskell, and JavaScript comparison lanes with retained sources and tool selections.
+- Add Rust, C, C++, and Zig selection through `native`. Extend `all` to every compiler and runtime lane.
+- Preserve compiler versions, executable identities, source hashes, build output, execution output, and exact mismatch indices.
+- Report a RISC-V capture outside the retained 52-byte scalar claim as unsupported, with both lengths named.
+- Prove a closed HOL `lab_spec` value per stored input through the retained equivalence, and reject a differing sample by input index.
+- Add parsed containment tactics and an external supplement path for native candidates. Reject extra axioms, changed claims, and changed specifications.
+
+- Add C-family compiler matrices for Clang, GCC, TinyCC, and Zig drivers in campaigns, replay, and benchmarks.
+- Supply the language tools through Nix. Add native CI controls and full integer, branch, and loop boundary suites.
+- Reject successful compiler invocations without an eligible current artifact. Cover repeated optimization modes and byte-identical valid builds.
+- Reject build outputs with an incomplete ELF or Mach-O header, even when the executable bit is set.
+- Preserve missing tools, compiler failures, execution failures, timeouts, and invalid output as distinct observations.
+- Accept Linux ARM CPU identification fields in benchmark metadata when the kernel omits a model name.
+- Supply the Linux Swift dispatch library through the pinned shell runtime path.
+
+- Define a bounded external CLI and report compatibility profile with explicit replay configuration schema 1.
+- Reject unsupported configuration schemas. Preserve lossless unsigned 64-bit reports and family-specific proof boundaries.
+- Add a standard-library Python consumer with real CLIF, unavailable-tool, replay, and benchmark smoke paths.
+- Add consumer controls for partial reports, missing evidence, unsupported schemas, and values above JavaScript's exact-number limit.
+
+- Export separate public feedback and private score inputs with independent entropy, fixed budgets, and stable identities.
+- Add feedback-only candidate checks, final-only scoring, retained submissions, and model-free replay.
+- Keep first-attempt outcomes, feedback calls, private-set scores, and optional artifact-proof admission separate.
+
+- Add a pinned spacewasm interpreter strategy for exact emitted Core Wasm bytes.
+- Record engine identities and interpreter categories. Reject fuel exhaustion, traps, invalid modules, and wrong result types without another engine.
+- Keep missing interpreter features explicit. Preserve the Rust allocator and serial access to the interpreter allocator interface.
+
+- Add bounded multiway switches across compiler, interpreter, and extraction lanes.
+- Credit Xoranth's switch examples and retain fixed dense, sparse, repeated-target, and word-boundary cases.
+- Preserve exact 64-bit selectors in Wasm before `br_table` index conversion.
+- Add switch generation, mutation, replay, and reduction support.
+- Extend guided coverage to frontend switch construction and native table emission. Use schema 5 and map/hit format 04.
+- Report named jump-table decoder limits. Preserve exact model, encoding, mode, and artifact identities without dispatch proof claims.
+- Extend the dispatch model source review without local ISA rules or new proof claims.
+- Find scaled-UXTW signed-load definitions in the pinned Sail source. Keep the HOL Light connection unproved.
+- Record the HOL4 ARM8 article-export boundary separately from source instruction support and the unproved HOL Light contract connection.
+- Import three original HOL4 ARM8 decode theorems through the unchanged HOL Light reader. Discharge every dependency without new axioms. Keep artifact acceptance separate.
+- Check conditional ARM8 instruction execution through the unchanged HOL Light kernel. Preserve explicit premises and keep artifact correspondence unproved.
+- Compose four original ARM8 steps and import both conditional dispatch theorems. Keep whole-function artifact acceptance separate.
+- Check all nine retained table entries and concrete dispatch targets in the independent HOL Light kernel. Preserve whole-function proof limits.
+- Prove native ARM8 prefix exits and complete prefix and dispatch composition. Keep independent prefix and whole-function proof limits explicit.
+- Recognize wrapped OCaml failure diagnostics in proof controls. Reject incomplete exception values and unrelated marker text as rejection evidence.
+
+- Add loop-free LLVM refinement checks for rustc and C, with exact IR, tool identities, and native counterexample replay.
+- Preserve bounded loop results, solver timeouts, and absent Trivet loop proofs as non-proofs.
+- Record LLVM loop-model interface limits, including continuation laws, missing operations, poison, and phi transfer. An existing theorem is not a prerequisite.
+- Identify the versioned Trivet archive as paper source only. Keep the missing executable loop model explicit.
+- Preserve exact Galois continuation probes, axiom-free arithmetic bounds, and the recursive monotonicity failure without an LLVM refinement claim.
+- Record the generic region interface separately from the absent LLVM memory, vector, intrinsic, and branch-poison definitions for captured loops.
+- Port the actual Galois evaluator and preserve historical arithmetic. Retain independently checked diagnostics without loop-refinement acceptance.
+- Record the actual sequential phi-transfer discrepancy against valid LLVM IR. Preserve conditional proof premises and unchanged evaluator definitions.
+- Execute the captured C loop through public Vellvm semantics. Record checked Rocq block equations without Lean admission or loop-refinement claims.
+- Measure MPS weight-loader cost and preserve the slower mapping result. Keep runtime behavior and frozen generation limits unchanged.
+- Add the exact MPS safetensors pread path. Preserve model arithmetic and frozen limits. Retain completed generation and the unchanged assembly rejection.
+- Check captured-function refinement between public infinite-pointer and finite-pointer Vellvm evaluators. Preserve UB, OOM, numeric-proof, optimizer-refinement, and Lean-admission limits.
+- Match the public FP32 logit-softcap arithmetic in the bounded trainer. Retain strict reference checks and the separate held-out assembly failure.
+- Certify twenty public evaluator Tau steps with a plugin-free kernel check. Retain the next single-transition memory stop and unproved numeric result.
+- Import twenty original ARM8 prefix dependency packets without new axioms. Preserve the open conditional stack-write proof and artifact limits.
+- Close the conditional ARM8 stack-update proof and import twenty-five prefix dependency packets. Preserve the next bound-proof memory stop and artifact limits.
+- Record exact UDIV exports and stock-reader refusals. Select the owner-authorized s2n PR head without changes to the artifact claim.
+- Prove the `none` UDIV loop with universal inputs and two fresh kernels. Preserve every rejection control and the artifact claim.
+- Check invariant loops and both memory-bound counterexamples under the selected model. Preserve explicit jump-table decoder refusals.
+- Complete all 42 selected-model fixture and mode slots with two fresh kernels and 32 rejected controls per slot. Preserve interrupted command records.
+
+- Define fixed HOL case semantics and universal specification equalities, with retained evaluator sample checks.
+- Register upstream integer conversions for finite HOL checks. Add signed comparison boundary evidence without changes to case semantics.
+- Check universal specification equalities before machine decoding. Preserve specification evidence separately from unsupported artifact results.
+- Add invariant loop proofs, case contracts, bounded external tactic plans, and complete proof replay identities.
+- Stop composed-loop proofs at open invariant obligations. Count a wrong-invariant rejection only after an audited kernel refutation and a non-refutable control.
+- Prove the 24-loop fixture beyond the default machine bound. Keep proof fuel at 4096 and preserve separate admission and replay evidence.
+- Add fixed buffer arguments across comparison lanes. Extend artifact theorems to output contents and memory-access bounds.
+- Exclude output-buffer reads from artifact memory claims. Retain a proof-enabled native regression for matching values with an invalid read footprint.
+- Prove both out-of-bounds buffer controls in the pinned kernel. Retain exact counterexample statements and concrete call-condition proofs in the native smoke.
+- Extend bounded Kani checks to switches and buffers without larger production instruction or loop limits.
+
+- Add Linux x86-64 artifact capture with System V ABI proofs and explicit unsupported instruction results.
+- Restrict x86 loop-count splits to decoded control flow. Preserve concrete wrong-result rejection for loop source cases.
+- Add exact Core Wasm proofs through WasmCert. Retain logical axioms, opaque SIMD parameters, and unsupported instruction controls.
+- Use the fully pinned current Sail ArchSem V2 model for RISC-V scalar proofs. Bind exact bytes and specifications to fresh independent kernel checks.
+- Remove the default historical Basis setup route. Retain its original evidence without a model-equivalence claim.
+- Connect Verus source checks to rustc object bytes and HOL artifact proofs. Keep the general semantic link reviewed, not proved.
+
+- Add Aeneas translation from the shared LLBC input, with concrete Lean comparison and independent proof checks.
+- Add a Lean lane with separate kernel, interpreter, and native O0/O2 results.
+- Gate proof acceptance on fresh official Lean and Nanoda checks, axiom checks, and invalid controls.
+- Add a pinned Lean 4.29 exporter profile for the current Sail model.
+
+- Add canonical teacher dataset export with structural splits and prompts without checker-only inputs or teacher assembly.
+- Execute external native candidates only inside the selected security boundary. Retain exact bytes, ABI checks, output words, and proof replay.
+
+- Add pinned Bend 2.0.39 extraction with two-`U32` arithmetic, bounded loops, exact decimal output, and generated-C O0/O2 comparisons.
+- Keep frontend checks, extraction, and native execution separate. Preserve generated C and reject frontend-only success.
+
+- Add Rocq extraction with normalized 64-bit integers, checked branches and loops, and native OCaml comparisons with Zarith.
+- Supply Stdlib and Zarith through Nix. Preserve source checks, extraction, native output, source identities, and missing-tool outcomes.
+
+- Add F* extraction with fixed-width operations, checked shift bounds, total step functions, and recursive loop termination measures.
+- Compare extracted OCaml through the F* runtime. Preserve verification, extraction, native output, runtime identities, and separate failure outcomes.
+
+- Add paired observer controls with equivalent private states, stable query identities, native semantic checks, retained replay, and explicit counter completeness.
+- Separate work regressions from semantic and timing results. Keep native observer counters unavailable without a documented adapter.
+
+- Add scalar determinism contracts with independent references, explicit Rust/C/Go sources, boundary inputs, retained evidence, isolated repetition, and a shift fault control.
+- Preserve storage counts when a compiler removes temporary files during collection. Keep vanished build files separate from unavailable tools.
+
+- Add repeated Wasm invocation measurements with explicit module, engine, and instance lifetimes.
+- Add an external cost advisor with raw sample ranges, exact identity checks, measured model controls, and explicit absent recommendations.
+- Add frozen specification-change audits with immutable references, native source checks, two proof directions, and separate semantic-change review.
+
+- Add a pinned ccache fault and recovery extension with real publication failures, process interruption, private-state cancellation, and fresh-build comparisons.
+- Match publication faults through the actual result header. Support libc rename and Darwin libc++ filesystem rename.
+- Restrict cache-recovery child environments to the command path and owned settings. Exclude inherited credentials from new process evidence.
+
+- Add optional native Linux relibc validation with host-libc references, generated integer cases, concrete C-library probes, and exact rejection controls.
+- Add a pinned static relibc sysroot with allocator and Rust identities, source hashes, generated headers, startup objects, and license notices.
+- Pin Cargo source acquisition for relibc and Rust library dependencies. Build the static sysroot offline with the upstream lockfile.
+- Retain sysroot identity checks, header dependencies, static ELF admission, link maps, binary hashes, process limits, and lifecycle evidence.
+
+- Add Swift and Kotlin/JVM compiler lanes with exact 64-bit integer semantics, optimization comparisons, replay bundles, and benchmark measurements.
+- Preserve generated Swift and Kotlin sources and compiler selections in reports and bundles.
+- Supply Swift, Kotlin, and a JDK through the pinned development shells. Add native integer, branch, and loop boundary regressions.
+
+- Add repeatable success and unavailable-compiler walkthroughs with unique output directories, expected exit codes, preserved failure bundles, and replay examples.
+- Add task-based topic guides for setup, architecture, CI, workflows, coverage, benchmarks, validation, and proof tools.
+- Document report fields, outcome semantics, failure diagnosis, replay inputs, and safe evidence distribution.
+- Add a public CLI reference for option defaults, accepted ranges, output paths, nested commands, and replay constraints.
+- Document exact unsigned 64-bit JSON values and JavaScript number precision limits.
+- Add contribution and handoff guides with package checks, source and binary records, license requirements, and explicit verification limits.
+- Correct source-fuzz common-option placement and select the pinned nightly for the Wasm target example.
+- Remove local-only run links and historical result tables from the current reference.
+- Document C11 signed-conversion and right-shift assumptions without a universal C portability claim.
+- Add MIT and Apache-2.0 license texts with the approved compiler-lab contributors attribution.
+- Preserve canonical legal wording with named, file-local STE exceptions.
+- Include both license files in Nix source inputs and installed package notices.
+
+- Add optional build-system validation for Mantle, Crane, crate2nix, naersk, Nixpkgs, Buck2, and Bazel.
+- Compare independent Cargo references, fresh and retained products, compiler-lab self-probes, and bounded failure controls.
+- Separate dependency acquisition from offline validation. Preserve native reports, generated inputs, source identities, product evidence, and private CI report assets.
+- Bind private Mantle Cargo inputs to exact revisions and NAR hashes through setup-local transport. Preserve canonical Cargo lockfiles.
+- Remove host-speed assumptions from process integration checks. Retain process status, diagnostics, and descendant checks.
+- Keep crate2nix fixture paths stable across separate test derivations. Check path rejection without an installed sandbox.
+- Accept valid Bazel BEP success records that omit numeric zero. Preserve failure and malformed-record rejection.
+- Upload private CI evidence in bounded parts. Remove only temporary upload parts after successful transfer.
+- Check Buck2 revision, executable-hash, and object-build-ID forms against separate pinned and native identities.
+- Run the Python identity regression in the declared optional setup phase. Keep default package test inputs unchanged.
+- Declare pinned Clang, LLD, LLVM, and binary utilities for Buck2. Preserve C++ driver invocation names.
+- Use a fixed declared Bash and utility runtime for Bazel actions and tests. Reject absent runtime inputs.
+- Preserve native build-script link directives in Buck2. Apply the declared PATH to Bazel target and exec actions.
+- Declare pinned Git for native workspace tests. Reuse private short socket paths and embedded corpus fixtures under native test runners.
+- Run Mantle validation in an owned mapped-user namespace. Retain strict storage accounting and explicit finite storage limits.
+- Create Mantle's run-local output stores before native planning. Preserve retained products.
+- Add a separate Mantle report-contract profile with complete typed records, preserved strict predicates, and pinned generation inputs.
+- Check positive fixtures and focused Nickel rejection controls. Bind runtime report admission to source hashes, raw tool paths, and executable digests.
+- Keep owned corpus snapshots writable without changes to original inputs or executable bits. Verify dependency edits from read-only fixtures.
+- Preserve complete vendor directories in Mantle archives. Exclude generated state only at the source root.
+- Record successful native Linux campaigns for all seven build adapters. Keep remaining Darwin runs explicitly unverified.
+- Add optional finalized AArch64 CLIF artifact proofs with pinned HOL Light and s2n ISA tools.
+- Bind universal result, termination, ABI, and event-memory claims to exact executable bytes and an independent mathematical case specification.
+- Admit proofs only after fresh kernel checks and retained rejection controls. Keep unsupported instructions, incomplete bounds, and resource failures separate from proof acceptance.
+- Declare Bash and patch HOL build-script interpreters. Recheck retained AArch64 certificates on Linux without a sandbox bind.
+- Normalize multiplication proof expressions with pinned upstream arithmetic and word rules. Preserve original capsules before current-certificate rechecks.
+- Record complete artifact-mode results and exact native kernel identities. Preserve unsupported loop decoding as an explicit non-proof.
+- Add an optional shadow statement-audit lane with isolated pinned SemantEq, Lean, and Mathlib.
+- Bind frozen formal references, generated obligation maps, both proof directions, module identities, axiom audits, and strict configuration.
+- Preserve existing repair acceptance. Keep incompatible toolchains and incomplete equivalence results explicit.
+- Exercise real logical, integer, protocol, source-replacement, and cancellation controls. Record measured pilot results and automated reference-review limits.
+- Add repeatable component and compiler benchmarks with fixed workloads, separate phases, explicit cache states, raw samples, and latency distributions.
+- Add compatible-host baseline comparisons and optional benchmark CI with retained reports. Keep unavailable and failed compiler results separate from successful measurements.
+- Add an optional Terrane lane with immutable source and tool pins, offline runtime builds, and separate frontend, proof, and runtime outcomes.
+- Verify a six-operation arithmetic bridge and local provenance predicates. Admit proofs only with exact function evidence and a named false-claim rejection.
+- Compare real Terrane arithmetic with the lab over boundary and seeded operands. Keep excluded operations and evaluator proof bounds unchanged.
+- Preserve source archives, hashes, tool identities, Cargo inputs, native results, and MPL-2.0 notices. Keep standalone Wasm migration failures explicit.
+- Share one pure evaluator between runtime case execution and Kani proofs. Move `Condition` and `Step` to `compiler_lab::evaluator`.
+- Prove scalar operands, branch selection, bounded loops, and composition for programs through four instructions with loop limits through four.
+- Prove XOR, AND, and OR against independent per-bit truth tables for unrestricted word inputs.
+- Add deterministic operation and instruction models for compositional proofs. Record their dependencies and source hashes.
+- Record structural bounds and per-harness unwind bounds in Kani manifest and report schema 2.
+- Add concrete counterexample controls for unsigned comparison in a signed branch and omission of the final loop iteration.
+- Add scheduled Miri checks on Linux and Darwin with a pinned nightly, prepared sysroot, invalid control, and retained setup evidence.
+- Add an optional Kani lane with pinned release archives, verifier identities, and an isolated Rust toolchain.
+- Share pure integer helpers between case evaluation and seven symbolic arithmetic, shift, and rotation proofs.
+- Retain proof sources, bounds, structured property results, counterexample playback, and artifact hashes.
+- Accept a proof only with exact claim evidence and complete safety checks. Keep incomplete, unsupported, and resource-limited results distinct from proofs.
+- Check a deliberate false-claim control and an insufficient-unwind control without classifying either as proved.
+- Add optional lifecycle trace checks to captured compiler commands without trace allocation on normal calls.
+- Bind runtime traces to process results, checker sources, and executable identities. Preserve original process errors and explicit incomplete traces.
+- Add bounded concurrent build-cache checks for publication, protected copies, eviction, interruption, and recovery.
+- Keep a dependency checkout's Git revision out of the guided source filter. Reject cache reuse for a preserved mapping with a different filter.
+- Record a bounded coverage-guided Linux campaign on a Linux runner with fixed seeds, explicit storage limits, and retained evidence.
+- Connect checked model schedules to real cache operations through synchronized native actors.
+- Separate model replay from native reproduction and retain invalid-model controls with exact artifact identities.
+- Remove partial cache copies through anchored file deletion. Preserve existing run artifacts and sealed cache entries.
+- Add local protocol tasks and Linux and Darwin CI with larger scheduled bounds and retained failure evidence.
+- Add pinned devenv and flake inputs with lock files.
+- Share the Rust toolchain and project-local Cargo and Rustup state across both development shells.
+- Add the Nix package, app, formatter, unit checks, and installed CLI smoke check.
+- Add devenv check and smoke tasks, test commands, and direnv integration.
+- Add a self-test command that compiles compiler-lab through its own compiler adapters.
+- Compare deterministic probes across rustc optimization levels and selected Rust backends.
+- Preserve source snapshots, compiler evidence, and daemon worker logs for self-test runs.
+- Separate ra-jit preparation from the verified comparison build.
+- Distinguish compiler setup timeouts from unavailable toolchains.
+- Add coverage-guided integer campaigns with live LLVM counters and retained replay bundles.
+- Change retained cases and preserve parent links and source coverage gains.
+- Add bounded failure reduction with strict defect identity and reference checks.
+- Reduce supported guided failures automatically without changing the campaign failure result.
+- Add isolated nested, thread, and uncaught panic checks to each self-test compiler build.
+- Make schema 4 self-test reports include numeric acceptance, panic evidence, storage limits, and cleanup status.
+- Stream large LLVM exports to files without the diagnostic pipe limit.
+- Add run-size and free-space limits to coverage, guided campaigns, and self-tests.
+- Stop child process groups at storage limits without a compiler-defect classification.
+- Remove owned temporary profiles and build targets while preserving cases, evidence, and executables.
+- Preserve partial results and report storage stops and cleanup failures.
+- Record a bounded campaign and retained-case comparisons across Cranelift releases.
+- Add cg-clif and cg-gcc Rust candidates with matched LLVM references.
+- Pin the nightly, GCC backend, patched libgccjit, and GCC standard library sysroot in Nix.
+- Add Core Wasm output and explicit Wasmtime Cranelift and Winch workers.
+- Preserve backend, sysroot, compiler, and module identities in command evidence.
+- Add wasm and all lanes with replay and reduction support.
+- Make schema 3 probes record Wasm results and unsupported panic checks.
+- Signal each child process group at most once during timeout or storage cleanup.
+- Replace per-case LLVM profile merges and exports with direct worker counters and Rust source-entry evaluation.
+- Cache coverage mappings by binary BLAKE3 hash and profile ABI version.
+- Use dense region IDs and checksum-protected bitsets for guided case selection.
+- Preserve LLVM counter expressions, macro expansions, skipped regions, and generic instantiation counts.
+- Keep complete LLVM reports through the coverage command.
+- Make schema 4 guided reports preserve feedback evidence, cache provenance, and stage timing.
+- Reuse instrumented builds across campaigns with complete input identities, atomic publication, bounded storage, and independent run copies.
+- Use BLAKE3 for application identities and retain MD5 for LLVM protocol references.
+- Add a C differential lane that compares C at O0 with the integer model and C at O2 with O0.
+- Select the C compiler with `--c-compiler` and preserve `case.c` in bundles.
+- Keep missing C compilers and C compile failures as observations.
+- Add `validate snapshots capture` and `validate snapshots diff` with schema 1 MIR snapshots.
+- Compare MIR snapshots by function and ignore const-evaluation duplicates.
+- Reject unknown snapshot fields and unsupported snapshot schema versions.
+- Add `validate tools` identity probes for Charon, Eurydice, and Scylla binaries.
+- Add a Charon LLBC producer to snapshots and a two-binary churn comparison.
+- Add a differential Charon and Eurydice pipeline check against rustc at C O0 and O2.
+- Keep missing Aeneas toolchain binaries as `unavailable` observations.
+- Probe Verus, Vermilion, Lean, Lake, and Z3 identities beside Charon and Eurydice.
+- Add a Verus VIR producer with four VIR stages and canonical token diffing.
+- Add Verus VIR churn across two pinned binaries.
+- Drive Vermilion verdict differentials and `verus-spec-check` instead of a second implementation.
+- Add a Verus front-end corpus check with accepted and rejected sources.
+- Add per-function VIR and LLBC provenance records.
+- Attribute drift to the proof front end, executable front end, or source.
+- Record the first changed VIR token and keep absent verdicts explicit.
+- Ignore known Verus producer metadata fields in VIR fingerprints.
+- Read `verus-spec-check` mutation coverage per function.
+- Label changed functions as guarded drift or blind spot.
+- Record Lean 4.33, Lake, Mathlib, and the Vermilion differential lane.
+- Ask runtime, Verus, and Lean about each mutant that `verus-spec-check` already generates.
+- Keep Lean automation gaps as `unknown` rather than as false verdicts.
+- Add a second Verus version column and count cross-version verdict splits.
+- Run ExVerus as an external proof repair program.
+- Recheck every new ExVerus candidate with pinned Verus and Lean.
+- Reject a candidate when Lean automation leaves a goal open.
+- Freeze caller-owned contracts, specification definitions, assertion contexts, and acceptance harnesses before proof repair.
+- Reject executable changes without explicit implementation repair and a frozen harness.
+- Isolate proof checks with OS write restrictions, network isolation, and native Verus trust controls.
+- Restrict ExVerus writes to results, cache, and isolated temporary storage without project environment changes.
+- Audit every generated Lean theorem against the native axiom policy.
+- Bind repair claims to exact sources, obligations, tools, libraries, environment, and assumptions.
+- Retain runtime clause witnesses and concrete mutant counterexamples with identity-checked replay.
+- Separate unresolved proof obligations from runtime counterexamples.
+- Reuse upstream sequence facts for shared termination proof support.
+- Reuse sequence-prefix and signed-integer lemmas without changes to candidate contracts or executable code.
+- Preserve folded spec-function applications and machine clips before bounded proof rewrites.
+- Accept the unchanged ExVerus sum-negatives candidate with Verus, Lean, and native assumption audits.
+- Add a hash-pinned repair corpus with saved candidates, published references, and contract controls.
+- Reuse one isolated acceptance checker for the complete fixed corpus.
+- Preserve assertion execution contexts across proof-only loop annotations.
+- Reject changed corpus artifact identities before any proof check.
+- Support stable, unconditional loop-head reference resolutions without changes to frozen corpus inputs.
+- Build the patched adapter inside the isolated checker before artifact identity capture.
+- Reuse sequence-update equations in bounded proof search without quantified element-range expansion.
+- Accept the unchanged `cell_2_sum` reference with Verus, all 29 Lean obligations, and native assumption audits.
+- Pin `cell_2_sum` acceptance as a fixed corpus expectation.
+- Bind native or legacy postcondition semantics to caller-owned contract identities without changes to frozen source files.
+- Reuse Verus assignment analysis for loop-local reference effects in a private source copy.
+- Reuse a three-region sequence reflection theorem for bounded reverse proofs.
+- Accept the unchanged Diffy and reverse cases with both provers and native assumption audits.
+- Check legacy postcondition semantics and disjoint mutable updates with positive and negative controls.
+- Pin frozen array-copy acceptance with both provers and native assumption audits.
+- Evaluate Verus integer-bound operators with existing integer literals in the private adapter.
+- Record the 64-bit integer-model scope and reject unsupported word-bound architectures.
+- Pin frozen array-concatenation acceptance with both provers and native assumption audits.
+- Reuse sequence length and index facts to prove a general final-element lemma for `push`.
+- Pin frozen append acceptance with both provers, native assumption audits, and a false final-element control.
+- Register the existing subrange-extension theorem for sequence proof search.
+- Pin frozen array-split acceptance with both provers and native assumption audits.
+- Ignore a removed child directory during storage traversal, but retain fatal root and I/O errors.
+- Reject missing and replaced storage roots through retained device and inode identities.
+- Reuse sequence-prefix and integer-division lemmas for Boolean-guarded vector updates.
+- Remove exact duplicate proof assumptions without changes to context caps or proof budgets.
+- Pin conditional-average acceptance with both provers, native assumption audits, and a false Boolean-branch control.
+- Pin frozen all-elements-equal acceptance with both provers, native assumption audits, and a false early-return control.
+- Trace native Lean proof dependencies with per-root axioms, separate type and body edges, and module identities.
+- Preserve case-local compiled proof snapshots and bind graph identities to audited source, manifest, extractor, and checker hashes.
+- Keep provenance completeness separate from proof acceptance and preserve negative-control outcomes.
+- Replace Java/TLC lifecycle checks with pinned Stateright and native Rust models.
+- Use Rust child-process fixtures and retain bounded worker execution.
+- Record opt-in Rust process events without trace allocation in normal calls.
+- Validate observed event order, storage precedence, cleanup, and return through the Rust model.
+- Enforce acyclic progress and reproduce saved counterexamples with exact state checks.
+- Expose `validate lifecycle` and `checks.<system>.lifecycle` without the old tool flags.
+- Retain exact model inputs, native counterexamples, source snapshots, and artifact hashes.
+- Reject invalid and incomplete traces and reproduce deliberate model failures from saved inputs.
+- Keep finite model checks separate from Rust correctness and existing Verus and Lean proof acceptance.
+- Reject unknown fields on payload-free events without changes to their JSON format.
+- Move macOS kernel sandbox controls to installed native CLI checks without weaker filesystem or network policies.
+- Check positive writes, private temporary paths, and actual TCP access beside permission-error controls.
+- Run the installed lifecycle and repair acceptance commands through Nix package checks.
+- Model repair acceptance with frozen claims, executable policy, persistent identities, both verifier passes, and native assumption audits.
+- Record concrete repair events and check each trace before the acceptance row returns.
+- Reject invalid acceptance traces and retain finite-model counterexamples, source snapshots, and artifact hashes.
+- Write storage-fixture diagnostics before budget breaches so process termination cannot prevent their emission.
+- Model compiler-cache publication and reuse with native Rust and the existing Stateright dependency.
+- Bind revision traces to source, dependency, compiler, configuration, output, and daemon epoch identities.
+- Compare compiler changes against one retained cache and exercise private daemon restarts.
+- Reject stale successful results, failed-build publication, and invalid or incomplete cache traces.
+- Preserve immutable output snapshots and replay the finite stale-reuse counterexample.
+- Expose `validate cache-protocol` and the installed Nix cache protocol check.
+- Replace shell-based descendant termination fixtures with the existing native Rust probes.
+- Preserve timeout, storage, output-retention, and delayed-marker checks without shell cancellation races.
+- Check a pinned static RISC-V binary through the upstream Rocq and LPS checker and proof controls.
+- Reach 191 of 191 verdict parity with 93 of 93 failure spans.
+- Add exact LLVM source-entry parity checks for isolated workers and source fixtures on Linux and macOS.
+- Add a `validate` command family for compiler state, semantics, diagnostics, memory, and targets.
+- Compare ordered source revisions with clean and retained Cargo state and private compiler daemons.
+- Emit MIR with `-Zvalidate-mir` and optional optimized execution and debug-assertion compiler checks.
+- Execute semantic fixtures or a pinned upstream bootstrap suite through an exact Rust checkout.
+- Export and repeat saved failures with exact ICE or assertion predicates, latest-nightly checks, and optional bisection.
+- Compare check, build, and test outcomes for a pinned project corpus with BLAKE3 tree identities.
+- Inspect breakpoints, stack frames, and local values through the LLDB Python SB API.
+- Compile syntax-aware source mutations with explicit corpus identities and failure contracts.
+- Check memory validity with Miri or AddressSanitizer before native compiler comparisons.
+- Compile and execute an explicit target through Wasmtime, an emulator, the host, or a dedicated SSH endpoint.
+- Add the pinned validation toolchain, validation shell, and native validation and debugger checks.
+- Add backend selection to source revisions and MIR executable comparisons.
+- Add a matrix command that runs revisions, MIR, conformance, and corpus checks across Rust backends.
+- Add a Linux matrix check for the cg-gcc backend.
+
+## 0.1.0
+
+- Add a deterministic integer case generator with Rust and CLIF output.
+- Compare the model, Cranelift interpreter, three native optimization modes, and two rustc optimization levels.
+- Add optional ra-jit and rustd adapters with explicit compiler evidence.
+- Preserve failure bundles, source snapshots, command output, and replay configuration.
+- Bound process output and stop Unix process groups at timeout.
+- Collect Cranelift compiler coverage through cargo-llvm-cov and LLVM JSON export.

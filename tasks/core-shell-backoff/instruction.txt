@@ -1,0 +1,18 @@
+The Cargo workspace in /workspace has two crates.
+
+`crates/backoff-core` is a pure decision core. It must stay `#![no_std]`, must not use `std` anywhere, and must have no dependencies. Its function `decide` is unimplemented.
+
+`crates/backoff-shell` performs effects: it calls an operation, sleeps, and retries. It currently computes its own retry delays inline instead of asking the core.
+
+Implement `backoff_core::decide` with exactly these rules, checked in this order:
+
+1. `attempt` is the 1-based number of the attempt that just failed.
+2. If `class` is `ErrorClass::Permanent`, give up with `Reason::NotRetryable`.
+3. If `attempt >= policy.max_attempts`, give up with `Reason::AttemptsExhausted`.
+4. The delay is `policy.base_ms * policy.factor^(attempt - 1)`, capped at `policy.max_delay_ms`. Large attempts or factors must not overflow or panic; saturate instead.
+5. If `elapsed_ms + delay` is greater than `policy.budget_ms`, give up with `Reason::BudgetExhausted`. Equal to the budget is still allowed. This addition must not overflow either.
+6. Otherwise return `Decision::Retry { delay_ms }` with that delay.
+
+Then change `backoff_shell::retry` so every retry decision comes from `backoff_core::decide`, with no delay arithmetic left in the shell. The shell tracks `elapsed_ms` as the sum of the delays it has slept so far, and passes it to `decide` after each failure. On `GiveUp`, return the last error. Keep the public signatures of both crates unchanged.
+
+Package registries are not reachable. The workspace must build and test offline with `cargo build --offline` and `cargo test --offline`.

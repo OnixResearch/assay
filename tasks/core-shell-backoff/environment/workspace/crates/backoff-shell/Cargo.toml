@@ -1,0 +1,7 @@
+[package]
+name = "backoff-shell"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+backoff-core = { path = "../backoff-core" }

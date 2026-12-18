@@ -1,0 +1,1071 @@
+//! Run an external proof repair tool and recheck each candidate.
+//!
+//! ExVerus owns counterexample generation and proof mutation. This module
+//! supplies the independent acceptance check. A candidate needs a Verus
+//! verdict and a Lean verdict.
+
+pub mod corpus;
+
+use super::{
+    CommonOptions, Outcome, Session, process_passed, repair_audit,
+    repair_checker::{Checker, Sandbox},
+    repair_contract::{ContractEvidence, Originals},
+    repair_protocol::{self, Event, FrozenBindings, Subject, Trace, Verdict},
+    tools,
+};
+use crate::process::ProcessStatus;
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Subcommand};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::SystemTime;
+
+#[derive(Args, Debug, Clone)]
+pub struct Options {
+    #[command(flatten)]
+    pub common: CommonOptions,
+    #[command(subcommand)]
+    pub action: Action,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum Action {
+    /// Run ExVerus, then recheck every new candidate.
+    Run(RunOptions),
+    /// Recheck candidates from an existing ExVerus results directory.
+    Recheck(RecheckOptions),
+    /// Check a fixed corpus of saved repairs, references, and controls.
+    Corpus(corpus::Options),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct RunOptions {
+    /// ExVerus checkout.
+    #[arg(long)]
+    pub exverus_root: PathBuf,
+    /// uv binary. The command searches PATH when this option is absent.
+    #[arg(long)]
+    pub uv: Option<PathBuf>,
+    /// LLM model identifier.
+    #[arg(long, default_value = "gpt-4o")]
+    pub model: String,
+    /// ExVerus benchmark source.
+    #[arg(long, default_value = "CLEANED_VB")]
+    pub source: String,
+    /// ExVerus task type.
+    #[arg(long, default_value = "ori")]
+    pub task_type: String,
+    /// ExVerus repair budget.
+    #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=100))]
+    pub max_repair_attempts: u32,
+    /// Counterexamples for each repair attempt.
+    #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=100))]
+    pub num_cex: u32,
+    /// Counterexample generation strategy.
+    #[arg(long, default_value = "z3")]
+    pub cex_generation_strategy: String,
+    /// Counterexample generalization strategy.
+    #[arg(long, default_value = "mut_val")]
+    pub cex_generalization_strategy: String,
+    /// Use the debug task subset.
+    #[arg(long)]
+    pub debug: bool,
+    /// Process every task in the source.
+    #[arg(long)]
+    pub run_all: bool,
+    /// Run the non-counterexample ablation.
+    #[arg(long)]
+    pub ablation: bool,
+    /// Worker processes.
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=64))]
+    pub num_workers: u32,
+    #[command(flatten)]
+    pub acceptance: AcceptanceOptions,
+    /// Maximum candidates to recheck.
+    #[arg(long, default_value_t = 16, value_parser = clap::value_parser!(u32).range(1..=512))]
+    pub limit: u32,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct RecheckOptions {
+    /// Existing ExVerus results directory.
+    #[arg(long)]
+    pub results_dir: PathBuf,
+    #[command(flatten)]
+    pub acceptance: AcceptanceOptions,
+    /// Maximum candidates to recheck.
+    #[arg(long, default_value_t = 16, value_parser = clap::value_parser!(u32).range(1..=512))]
+    pub limit: u32,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct AcceptanceOptions {
+    #[command(flatten)]
+    pub verifier: VerifierOptions,
+    /// Caller-owned task manifest with original source and optional harness paths.
+    #[arg(long)]
+    pub originals: PathBuf,
+    /// Let repair change executable code under the frozen contract and harness.
+    #[arg(long)]
+    pub allow_implementation_repair: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct VerifierOptions {
+    /// Verus `rust_verify` binary.
+    #[arg(long)]
+    pub rust_verify: PathBuf,
+    /// Verus Z3 binary. The command probes the Verus installation when this option is absent.
+    #[arg(long)]
+    pub verus_z3: Option<PathBuf>,
+    /// Vermilion checkout with its Lean runner.
+    #[arg(long)]
+    pub vermilion_root: PathBuf,
+    /// Proof library for the Lean runner.
+    #[arg(long, default_value = "M1Pipeline")]
+    pub lake_lib: String,
+    /// Toolchain for the Verus runtime libraries.
+    #[arg(long, default_value = "1.96.0")]
+    pub rust_toolchain: String,
+    /// Lynette binary for proof-only executable comparison.
+    #[arg(long)]
+    pub lynette: Option<PathBuf>,
+}
+
+#[derive(Debug, Serialize)]
+struct Report {
+    schema: u32,
+    outcome: Outcome,
+    runner: String,
+    invoking: bool,
+    external_exit_code: Option<i32>,
+    external_detail: Option<String>,
+    /// The same cause at the top level, where a generic reader looks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+    summary: Summary,
+    candidates: Vec<Row>,
+    checker_blake3: Option<String>,
+    originals_manifest_blake3: Option<String>,
+}
+
+#[derive(Debug, Serialize, Default)]
+struct Summary {
+    status_files: usize,
+    external_passed: usize,
+    checked: usize,
+    verus_passed: usize,
+    lean_passed: usize,
+    accepted: usize,
+    rejected: usize,
+    unknown: usize,
+    unsupported: usize,
+    contract_rejected: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct Row {
+    task: String,
+    external_status: String,
+    verus: String,
+    lean: String,
+    accepted: bool,
+    reason: String,
+    candidate: Option<String>,
+    detail: Option<String>,
+    proof_status: String,
+    claim: Option<ClaimEvidence>,
+    acceptance_trace: Option<repair_protocol::Evidence>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ExternalStatus {
+    verification_status: String,
+    last_repaired_code_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Serialize)]
+struct ClaimEvidence {
+    contract: ContractEvidence,
+    checked_source_blake3: String,
+    checker_blake3: String,
+    runtime_policy: &'static str,
+    lean_audit: Option<repair_audit::Audit>,
+}
+
+struct CheckContext {
+    originals: Originals,
+    checker: Checker,
+    lynette: PathBuf,
+    sysroot: PathBuf,
+}
+
+pub fn run(options: Options) -> Result<bool> {
+    let mut session = options.common.session()?;
+    session.write(
+        "request.json",
+        &serde_json::json!({
+            "out": options.common.out,
+            "action": format!("{:?}", options.action),
+        }),
+    )?;
+    match options.action {
+        Action::Run(run) => invoke(&mut session, run),
+        Action::Recheck(recheck) => {
+            if let Err(error) = recheck.acceptance.verifier.validate() {
+                return unavailable(&session, &error);
+            }
+            let context = prepare_context(&mut session, &recheck.acceptance, None)?;
+            let (rows, files) = collect_rows(
+                &mut session,
+                &recheck.results_dir,
+                None,
+                &recheck.acceptance,
+                recheck.limit,
+                &context,
+            )?;
+            finish(&session, false, None, None, rows, files, &context)
+        }
+        Action::Corpus(options) => corpus::run(&mut session, options),
+    }
+}
+
+fn invoke(session: &mut Session, options: RunOptions) -> Result<bool> {
+    let mut missing = Vec::new();
+    if !options.exverus_root.join("vinv/cli.py").is_file() {
+        missing.push(format!(
+            "The ExVerus checkout has no vinv/cli.py at {}",
+            options.exverus_root.display()
+        ));
+    }
+    if !options
+        .exverus_root
+        .join("verus-proof-synthesis/code")
+        .is_dir()
+    {
+        missing.push("The ExVerus AutoVerus submodule is absent".to_owned());
+    }
+    let uv = match tools::locate(options.uv.as_deref(), "uv") {
+        Ok(uv) => uv,
+        Err(error) => {
+            missing.push(format!("{error:#}"));
+            PathBuf::new()
+        }
+    };
+    if let Err(error) = options.acceptance.verifier.validate() {
+        missing.push(error);
+    }
+    if !missing.is_empty() {
+        return unavailable(session, &missing.join(". "));
+    }
+    let context = prepare_context(session, &options.acceptance, Some(&options.exverus_root))?;
+    let started = SystemTime::now();
+    let mut command = Command::new(uv);
+    command
+        .current_dir(&options.exverus_root)
+        .args(["run", "--no-sync", "vinv", "pipeline", "repair"])
+        .args(["--model", &options.model])
+        .args(["--source", &options.source])
+        .args(["--task-type", &options.task_type])
+        .args([
+            "--max-repair-attempts",
+            &options.max_repair_attempts.to_string(),
+        ])
+        .args(["--num-cex", &options.num_cex.to_string()])
+        .args([
+            "--cex-generation-strategy",
+            &options.cex_generation_strategy,
+        ])
+        .args([
+            "--cex-generalization-strategy",
+            &options.cex_generalization_strategy,
+        ])
+        .args(["--num-workers", &options.num_workers.to_string()]);
+    for (enabled, flag) in [
+        (options.debug, "--debug"),
+        (options.run_all, "--run-all"),
+        (options.ablation, "--ablation"),
+    ] {
+        if enabled {
+            command.arg(flag);
+        }
+    }
+    let mut command = context.checker.generator(&command, &options.exverus_root)?;
+    let output = session.run("exverus-repair", &mut command)?;
+    context.checker.verify_identity()?;
+    let results = options
+        .exverus_root
+        .join("results")
+        .join(if options.debug {
+            "pipeline_debug"
+        } else {
+            "pipeline"
+        })
+        .join(
+            options
+                .model
+                .split('/')
+                .next_back()
+                .unwrap_or(&options.model),
+        )
+        .join(&options.source);
+    let (rows, files) = collect_rows(
+        session,
+        &results,
+        Some(started),
+        &options.acceptance,
+        options.limit,
+        &context,
+    )?;
+    finish(
+        session,
+        true,
+        output.exit_code,
+        (!process_passed(&output) || rows.is_empty()).then(|| external_detail(&output)),
+        rows,
+        files,
+        &context,
+    )
+}
+
+impl VerifierOptions {
+    fn validate(&self) -> std::result::Result<(), String> {
+        if !self.rust_verify.is_file() {
+            return Err(format!(
+                "The Verus rust_verify binary is not a file at {}",
+                self.rust_verify.display()
+            ));
+        }
+        if !self
+            .vermilion_root
+            .join(".verus-checkout/source/target-verus/release/rust_verify")
+            .is_file()
+        {
+            return Err("The Vermilion checkout has no pinned Verus binary".to_owned());
+        }
+        if !self.vermilion_root.join("scripts/run_example.sh").is_file() {
+            return Err("The Vermilion checkout has no Lean runner".to_owned());
+        }
+        if let Err(error) = tools::locate(None, "lake") {
+            return Err(format!("The Lean runner needs lake: {error:#}"));
+        }
+        if let Err(error) = tools::locate(None, "rustup") {
+            return Err(format!("The Verus runtime needs rustup: {error:#}"));
+        }
+        if let Err(error) = Sandbox::locate() {
+            return Err(format!("{error:#}"));
+        }
+        Ok(())
+    }
+}
+
+fn unavailable(session: &Session, detail: &str) -> Result<bool> {
+    session.finish(
+        &Report {
+            schema: 1,
+            outcome: Outcome::Unavailable,
+            runner: "exverus-repair".to_owned(),
+            invoking: true,
+            external_exit_code: None,
+            external_detail: Some(detail.to_owned()),
+            detail: Some(detail.to_owned()),
+            summary: Summary::default(),
+            candidates: Vec::new(),
+            checker_blake3: None,
+            originals_manifest_blake3: None,
+        },
+        false,
+    )
+}
+
+fn rust_sysroot(session: &mut Session, toolchain: &str) -> Result<PathBuf> {
+    let rustup = tools::locate(None, "rustup")?;
+    let mut command = Command::new(rustup);
+    command.args(["run", toolchain, "rustc", "--print", "sysroot"]);
+    let output = session.run("rust-sysroot", &mut command)?;
+    ensure!(
+        process_passed(&output),
+        "rustup did not report a sysroot: {}",
+        diagnostic_line(&output.stderr)
+    );
+    Ok(PathBuf::from(output.stdout.trim()))
+}
+fn prepare_context(
+    session: &mut Session,
+    acceptance: &AcceptanceOptions,
+    exverus: Option<&Path>,
+) -> Result<CheckContext> {
+    let originals = Originals::load(&acceptance.originals, &session.root.join("originals"))?;
+    session.write("originals.json", &originals)?;
+    let lynette = match (&acceptance.verifier.lynette, exverus) {
+        (Some(path), _) => tools::locate(Some(path), "lynette")?,
+        (None, Some(root)) => tools::locate(
+            Some(&root.join("verus-proof-synthesis/utils/lynette/source/target/debug/lynette")),
+            "lynette",
+        )?,
+        (None, None) => tools::locate(None, "lynette")?,
+    };
+    let sysroot = rust_sysroot(session, &acceptance.verifier.rust_toolchain)?;
+    let verifier_root = acceptance
+        .verifier
+        .rust_verify
+        .parent()
+        .context("The Verus binary needs a parent")?;
+    let checker = Checker::prepare(
+        session,
+        &acceptance.verifier.vermilion_root,
+        &sysroot,
+        verifier_root,
+        &lynette,
+    )?;
+    Ok(CheckContext {
+        originals,
+        checker,
+        lynette,
+        sysroot,
+    })
+}
+
+fn collect_rows(
+    session: &mut Session,
+    results: &Path,
+    since: Option<SystemTime>,
+    acceptance: &AcceptanceOptions,
+    limit: u32,
+    context: &CheckContext,
+) -> Result<(Vec<Row>, usize)> {
+    let files = status_files(results, since)?;
+    let file_count = files.len();
+    let mut rows = Vec::new();
+    for path in files {
+        for (task, status) in decode_statuses(&path)? {
+            if rows.len() >= limit as usize {
+                break;
+            }
+            let mut row = Row::new(task, status.verification_status);
+            if row.external_status != "verification_pass" {
+                row.reason = format!("ExVerus status is {}", row.external_status);
+                rows.push(row);
+                continue;
+            }
+            let Some(candidate) = status.last_repaired_code_path else {
+                row.reason = "ExVerus reported success without a candidate file".to_owned();
+                rows.push(row);
+                continue;
+            };
+            let candidate = if candidate.is_relative() {
+                results.join(candidate)
+            } else {
+                candidate
+            };
+            let row = check_candidate(session, acceptance, context, row, &candidate, rows.len())?;
+            rows.push(row);
+        }
+        if rows.len() >= limit as usize {
+            break;
+        }
+    }
+    context.checker.verify_identity()?;
+    Ok((rows, file_count))
+}
+
+impl Row {
+    fn new(task: String, external_status: String) -> Self {
+        Self {
+            task,
+            external_status,
+            verus: "not-run".to_owned(),
+            lean: "not-run".to_owned(),
+            accepted: false,
+            reason: String::new(),
+            candidate: None,
+            detail: None,
+            proof_status: "unverified".to_owned(),
+            claim: None,
+            acceptance_trace: None,
+        }
+    }
+}
+
+fn check_candidate(
+    session: &mut Session,
+    acceptance: &AcceptanceOptions,
+    context: &CheckContext,
+    row: Row,
+    candidate: &Path,
+    index: usize,
+) -> Result<Row> {
+    let mut trace = Trace::new(&row.task);
+    let relative = format!(
+        "lean-cases/{index:04}-{}/acceptance-trace.json",
+        sanitize(&row.task)
+    );
+    let result = check_candidate_inner(
+        session, acceptance, context, row, candidate, index, &mut trace,
+    );
+    match result {
+        Ok(mut row) => {
+            trace.events.push(if row.accepted {
+                Event::Accepted {}
+            } else {
+                Event::Rejected {}
+            });
+            row.acceptance_trace = Some(repair_protocol::record(
+                session,
+                &relative,
+                &trace,
+                row.accepted,
+            )?);
+            Ok(row)
+        }
+        Err(error) => {
+            let verdict = match Outcome::from_error(&error) {
+                Outcome::Timeout => Verdict::Timeout,
+                Outcome::StorageLimit => Verdict::StorageLimit,
+                _ => Verdict::CheckerError,
+            };
+            trace.events.push(Event::Abort { verdict });
+            trace.events.push(Event::Rejected {});
+            repair_protocol::record(session, &relative, &trace, false)?;
+            Err(error)
+        }
+    }
+}
+
+fn check_candidate_inner(
+    session: &mut Session,
+    acceptance: &AcceptanceOptions,
+    context: &CheckContext,
+    mut row: Row,
+    candidate: &Path,
+    index: usize,
+    trace: &mut Trace,
+) -> Result<Row> {
+    let task = &row.task;
+    let Some(original) = context.originals.tasks.get(task) else {
+        row.reason = "The task has no caller-owned original obligation".to_owned();
+        row.proof_status = "contract-rejected".to_owned();
+        return Ok(row);
+    };
+    let bindings = FrozenBindings {
+        original_source_blake3: original.source_blake3.clone(),
+        contract_blake3: original.contract_blake3.clone(),
+        harness_blake3: original.harness_blake3.clone(),
+    };
+    trace.frozen = Some(bindings.clone());
+    let bytes = match fs::read(candidate) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            row.reason = format!("Read the external candidate: {error}");
+            row.proof_status = "checker-error".to_owned();
+            return Ok(row);
+        }
+    };
+    let case = session
+        .root
+        .join("lean-cases")
+        .join(format!("{index:04}-{}", sanitize(task)));
+    fs::create_dir_all(&case)?;
+    let copy = case.join("candidate-input.rs");
+    fs::write(&copy, &bytes)?;
+    row.candidate = Some(copy.display().to_string());
+    let contract = match original.compare(&bytes, acceptance.allow_implementation_repair) {
+        Ok(evidence) => evidence,
+        Err(error) => {
+            trace.events.push(Event::FrozenClaims {
+                matched: false,
+                bindings,
+            });
+            row.reason = format!("{error:#}");
+            row.proof_status = "contract-rejected".to_owned();
+            return Ok(row);
+        }
+    };
+    trace.events.push(Event::FrozenClaims {
+        matched: true,
+        bindings,
+    });
+    if acceptance.allow_implementation_repair {
+        if original.harness.is_none() {
+            trace.events.push(Event::Executable { matched: false });
+            row.reason = "Implementation repair requires a caller-owned frozen harness".to_owned();
+            row.proof_status = "contract-rejected".to_owned();
+            return Ok(row);
+        }
+    } else {
+        let mut compare = context.checker.command(&context.lynette);
+        compare.arg("compare").arg(&original.source).arg(&copy);
+        let output = context.checker.run(
+            session,
+            &format!("repair-executable-{}", sanitize(task)),
+            &compare,
+            &case,
+        )?;
+        if !process_passed(&output) {
+            trace.events.push(Event::Executable { matched: false });
+            row.reason = "Proof-only repair did not preserve the original executable".to_owned();
+            row.detail = Some(diagnostic_line(&output.stderr));
+            row.proof_status = "contract-rejected".to_owned();
+            return Ok(row);
+        }
+    }
+    trace.events.push(Event::Executable { matched: true });
+    let checked = original.checked_source(&bytes)?;
+    let checked_path = case.join("candidate.rs");
+    fs::write(&checked_path, &checked)?;
+    let subject = Subject {
+        candidate_blake3: contract.candidate_source_blake3.clone(),
+        checked_source_blake3: super::repair_contract::digest(&checked),
+        checker_blake3: context.checker.evidence.closure_blake3.clone(),
+    };
+    trace.subject = Some(subject.clone());
+    trace.events.push(Event::SourceBound {
+        subject: subject.clone(),
+    });
+    let verus_subject = candidate_subject(&copy, &checked_path, context)?;
+    let mut identity_matches = verus_subject == subject;
+    let (verus, verus_detail, verus_status) =
+        verus_verdict(session, acceptance, context, &checked_path, task)?;
+    trace.events.push(Event::Verus {
+        verdict: protocol_verdict(&verus, verus_status),
+        subject: verus_subject,
+    });
+    let lean_subject = candidate_subject(&copy, &checked_path, context)?;
+    identity_matches &= lean_subject == subject;
+    let (lean, lean_detail, lean_status) = lean_verdict(session, acceptance, context, &case, task)?;
+    trace.events.push(Event::Lean {
+        verdict: protocol_verdict(&lean, lean_status),
+        subject: lean_subject,
+    });
+    let audit = if lean == "pass" {
+        let audit_subject = candidate_subject(&copy, &checked_path, context)?;
+        identity_matches &= audit_subject == subject;
+        let audit = repair_audit::run(session, &context.checker, &case)?;
+        trace.events.push(Event::Audit {
+            verdict: if audit.passed {
+                Verdict::Pass
+            } else {
+                Verdict::CheckerError
+            },
+            subject: audit_subject,
+        });
+        Some(audit)
+    } else {
+        None
+    };
+    let audit_passed = audit.as_ref().is_some_and(|audit| audit.passed);
+    original.check_frozen()?;
+    let final_subject = candidate_subject(&copy, &checked_path, context)?;
+    let final_identity_matches = final_subject == subject;
+    identity_matches &= final_identity_matches;
+    trace.events.push(Event::FinalIdentity {
+        matched: final_identity_matches,
+        subject: final_subject,
+    });
+    let (accepted, reason) = decide(&verus, &lean);
+    row.accepted = accepted && audit_passed && identity_matches;
+    row.reason = if !identity_matches {
+        "The candidate identity changed during verification".to_owned()
+    } else if accepted && !audit_passed {
+        audit
+            .as_ref()
+            .and_then(|audit| audit.detail.clone())
+            .unwrap_or_else(|| "The native Lean assumption audit did not pass".to_owned())
+    } else {
+        reason
+    };
+    row.proof_status = if row.accepted {
+        "proved"
+    } else if !identity_matches
+        || verus == "toolchain-error"
+        || lean == "error"
+        || (lean == "pass" && !audit_passed)
+    {
+        "checker-error"
+    } else if verus == "unsupported" || lean == "unsupported" {
+        "unsupported"
+    } else {
+        "unknown"
+    }
+    .to_owned();
+    row.verus = verus;
+    row.lean = lean;
+    row.detail = verus_detail
+        .or(lean_detail)
+        .or_else(|| audit.as_ref().and_then(|audit| audit.detail.clone()));
+    row.claim = Some(ClaimEvidence {
+        contract,
+        checked_source_blake3: subject.checked_source_blake3,
+        checker_blake3: subject.checker_blake3,
+        runtime_policy: if acceptance.allow_implementation_repair {
+            "implementation-repair-with-frozen-harness"
+        } else {
+            "proof-only-lynette-comparison"
+        },
+        lean_audit: audit,
+    });
+    Ok(row)
+}
+
+fn candidate_subject(candidate: &Path, checked: &Path, context: &CheckContext) -> Result<Subject> {
+    Ok(Subject {
+        candidate_blake3: super::hash_file(candidate)?,
+        checked_source_blake3: super::hash_file(checked)?,
+        checker_blake3: context.checker.evidence.closure_blake3.clone(),
+    })
+}
+
+fn protocol_verdict(verdict: &str, status: ProcessStatus) -> Verdict {
+    match status {
+        ProcessStatus::Timeout => Verdict::Timeout,
+        ProcessStatus::StorageLimit => Verdict::StorageLimit,
+        ProcessStatus::Success | ProcessStatus::Failure => match verdict {
+            "pass" => Verdict::Pass,
+            "fail" => Verdict::Fail,
+            "unknown" => Verdict::Unknown,
+            "unsupported" => Verdict::Unsupported,
+            _ => Verdict::CheckerError,
+        },
+    }
+}
+
+fn status_files(root: &Path, since: Option<SystemTime>) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    walk(root, since, &mut files)?;
+    files.sort();
+    Ok(files)
+}
+
+fn walk(root: &Path, since: Option<SystemTime>, files: &mut Vec<PathBuf>) -> Result<()> {
+    if !root.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(root).with_context(|| format!("Read {}", root.display()))? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            walk(&path, since, files)?;
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if !name.starts_with("repair_status_") || !name.ends_with(".json") {
+            continue;
+        }
+        if let Some(since) = since {
+            let modified = entry
+                .metadata()?
+                .modified()
+                .context("Read a status modification time")?;
+            if modified < since {
+                continue;
+            }
+        }
+        files.push(path);
+    }
+    Ok(())
+}
+
+fn decode_statuses(path: &Path) -> Result<BTreeMap<String, ExternalStatus>> {
+    let text = fs::read_to_string(path).with_context(|| format!("Read {}", path.display()))?;
+    let statuses: BTreeMap<String, ExternalStatus> =
+        serde_json::from_str(&text).with_context(|| format!("Decode {}", path.display()))?;
+    Ok(statuses)
+}
+
+fn decide(verus: &str, lean: &str) -> (bool, String) {
+    if verus != "pass" {
+        return (
+            false,
+            "The pinned Verus run rejected the candidate".to_owned(),
+        );
+    }
+    match lean {
+        "pass" => (
+            true,
+            "Both independent provers accept the candidate".to_owned(),
+        ),
+        "unknown" => (
+            false,
+            "Lean automation left a goal open. The proof is unverified.".to_owned(),
+        ),
+        "unsupported" => (
+            false,
+            "The Vermilion adapter refused the candidate".to_owned(),
+        ),
+        "translation" => (false, "The Vermilion translation stopped".to_owned()),
+        _ => (false, format!("The Lean run reports {lean}")),
+    }
+}
+
+fn verus_verdict(
+    session: &mut Session,
+    acceptance: &AcceptanceOptions,
+    context: &CheckContext,
+    source: &Path,
+    task: &str,
+) -> Result<(String, Option<String>, ProcessStatus)> {
+    let root = acceptance
+        .verifier
+        .rust_verify
+        .parent()
+        .context("The Verus binary needs a parent directory")?;
+    let mut command = context.checker.command(&acceptance.verifier.rust_verify);
+    command
+        .arg(source)
+        .args(["--crate-type=lib", "--no-cheating"])
+        .env("VERUS_ROOT", root)
+        .env("DYLD_LIBRARY_PATH", context.sysroot.join("lib"))
+        .env("LD_LIBRARY_PATH", context.sysroot.join("lib"));
+    if let Some(z3) = verus_z3(acceptance) {
+        command.env("VERUS_Z3_PATH", z3);
+    }
+    let output = context.checker.run(
+        session,
+        &format!("repair-verus-{}", sanitize(task)),
+        &command,
+        source.parent().context("The candidate has no parent")?,
+    )?;
+    if process_passed(&output) {
+        return Ok(("pass".to_owned(), None, output.status));
+    }
+    let verdict = if matches!(
+        output.status,
+        crate::process::ProcessStatus::Timeout | crate::process::ProcessStatus::StorageLimit
+    ) || output.stderr.contains("incompatible version of rustc")
+        || output.stderr.contains("could not find the Z3")
+    {
+        "toolchain-error"
+    } else if output.stdout.contains("verification results::") {
+        "unknown"
+    } else {
+        "unsupported"
+    };
+    Ok((
+        verdict.to_owned(),
+        Some(diagnostic_line(&output.stderr)),
+        output.status,
+    ))
+}
+
+fn verus_z3(acceptance: &AcceptanceOptions) -> Option<PathBuf> {
+    if acceptance
+        .verifier
+        .verus_z3
+        .as_ref()
+        .is_some_and(|path| path.is_file())
+    {
+        return acceptance.verifier.verus_z3.clone();
+    }
+    let root = acceptance.verifier.rust_verify.parent()?;
+    [root.join("z3"), root.join("libexec/verus/z3")]
+        .into_iter()
+        .find(|path| path.is_file())
+}
+
+fn lean_verdict(
+    session: &mut Session,
+    acceptance: &AcceptanceOptions,
+    context: &CheckContext,
+    case: &Path,
+    task: &str,
+) -> Result<(String, Option<String>, ProcessStatus)> {
+    let mut command = context
+        .checker
+        .command(context.checker.root.join("scripts/run_example.sh"));
+    command
+        .arg(case)
+        .arg("candidate.rs")
+        .args(["--lib", &acceptance.verifier.lake_lib]);
+    let output = context.checker.run(
+        session,
+        &format!("repair-lean-{}", sanitize(task)),
+        &command,
+        case,
+    )?;
+    let verdict = match (&output.status, output.exit_code) {
+        (ProcessStatus::Success, Some(0)) => "pass",
+        (ProcessStatus::Failure, Some(1)) => "unknown",
+        (ProcessStatus::Failure, Some(3 | 4)) => "unsupported",
+        _ => "error",
+    };
+    Ok((
+        verdict.to_owned(),
+        (verdict != "pass").then(|| diagnostic_line(&output.stderr)),
+        output.status,
+    ))
+}
+
+fn finish(
+    session: &Session,
+    invoking: bool,
+    external_exit_code: Option<i32>,
+    external_detail: Option<String>,
+    rows: Vec<Row>,
+    status_files: usize,
+    context: &CheckContext,
+) -> Result<bool> {
+    let mut summary = Summary {
+        status_files,
+        checked: rows.len(),
+        ..Summary::default()
+    };
+    for row in &rows {
+        summary.external_passed += usize::from(row.external_status == "verification_pass");
+        summary.verus_passed += usize::from(row.verus == "pass");
+        summary.lean_passed += usize::from(row.lean == "pass");
+        summary.accepted += usize::from(row.accepted);
+        summary.rejected += usize::from(!row.accepted);
+        summary.unknown += usize::from(row.proof_status == "unknown");
+        summary.unsupported += usize::from(row.proof_status == "unsupported");
+        summary.contract_rejected += usize::from(row.proof_status == "contract-rejected");
+    }
+    let external_failed = invoking && external_exit_code.is_some_and(|code| code != 0);
+    let outcome = if rows.is_empty() || external_failed || summary.contract_rejected > 0 {
+        Outcome::Fail
+    } else if rows.iter().any(|row| row.proof_status == "checker-error") {
+        Outcome::HarnessError
+    } else if summary.accepted == summary.checked {
+        Outcome::Pass
+    } else if summary.unsupported > 0 {
+        Outcome::Unsupported
+    } else {
+        Outcome::Unverified
+    };
+    let report = Report {
+        schema: 2,
+        outcome,
+        runner: if invoking {
+            "exverus-repair"
+        } else {
+            "exverus-recheck"
+        }
+        .to_owned(),
+        invoking,
+        external_exit_code,
+        detail: external_detail.clone(),
+        external_detail,
+        summary,
+        candidates: rows,
+        checker_blake3: Some(context.checker.evidence.closure_blake3.clone()),
+        originals_manifest_blake3: Some(context.originals.manifest_blake3.clone()),
+    };
+    session.finish(&report, outcome == Outcome::Pass)
+}
+
+fn sanitize(text: &str) -> String {
+    text.chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect()
+}
+
+fn external_detail(output: &super::ProcessOutput) -> String {
+    let lines = output
+        .stderr
+        .lines()
+        .chain(output.stdout.lines())
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>();
+    for needle in ["Processing error", "was not set", "Traceback"] {
+        if let Some(line) = lines.iter().find(|line| line.contains(needle)) {
+            return (*line).to_owned();
+        }
+    }
+    diagnostic_line(&output.stderr)
+}
+
+fn diagnostic_line(text: &str) -> String {
+    let lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>();
+    lines
+        .iter()
+        .find(|line| {
+            line.starts_with("error") || line.contains("error[") || line.starts_with("note:")
+        })
+        .or_else(|| lines.first())
+        .copied()
+        .unwrap_or("no output")
+        .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn acceptance_needs_both_provers() {
+        assert!(decide("pass", "pass").0);
+        assert!(!decide("fail", "pass").0);
+        assert!(!decide("pass", "unknown").0);
+        assert!(!decide("pass", "unsupported").0);
+    }
+
+    /// The cause reaches the top level beside external_detail.
+    #[test]
+    fn a_report_mirrors_its_cause_at_the_top_level() {
+        let process = crate::process::ProcessOutput {
+            status: crate::process::ProcessStatus::Failure,
+            exit_code: Some(2),
+            stdout: String::new(),
+            stderr: "error: the checkout is absent\n".to_owned(),
+            elapsed_ms: 0,
+        };
+        let report = Report {
+            schema: 2,
+            outcome: Outcome::Unavailable,
+            runner: "exverus-repair".to_owned(),
+            invoking: true,
+            external_exit_code: Some(2),
+            external_detail: external_detail(&process).into(),
+            detail: external_detail(&process).into(),
+            summary: Summary::default(),
+            candidates: Vec::new(),
+            checker_blake3: None,
+            originals_manifest_blake3: None,
+        };
+        let value = serde_json::to_value(&report).unwrap();
+        assert_eq!(value["detail"], value["external_detail"]);
+        assert_eq!(value["detail"], "error: the checkout is absent");
+    }
+
+    #[test]
+    fn external_detail_prefers_the_task_error() {
+        let output = crate::process::ProcessOutput {
+            status: crate::process::ProcessStatus::Success,
+            exit_code: Some(0),
+            stdout: String::new(),
+            stderr:
+                "Traceback (most recent call last):\nProcessing error: OPENAI_API_KEY was not set\n"
+                    .to_owned(),
+            elapsed_ms: 0,
+        };
+        assert_eq!(
+            external_detail(&output),
+            "Processing error: OPENAI_API_KEY was not set"
+        );
+    }
+
+    #[test]
+    fn task_names_become_safe_labels() {
+        assert_eq!(
+            sanitize("verusbench/mbpp task 133"),
+            "verusbench_mbpp_task_133"
+        );
+    }
+}
